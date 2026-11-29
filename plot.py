@@ -1,4 +1,4 @@
-"""Plot a saved evaluation CSV; no simulation or training is launched."""
+"""Create one figure per experiment from a saved evaluation CSV."""
 
 import csv
 from pathlib import Path
@@ -8,150 +8,27 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
 from agent import model_path
 from faults import SENSORS
 
-RESULTS: Path | None = None  # None selects latest evaluation of latest saved agent.
+RESULTS: Path | None = None
 BLUE = "#0072B2"
-ORANGE = "#D55E00"
+EXPERIMENTS = (
+    "healthy",
+    "noise_growth",
+    "noise_fixed",
+    "failure_sensor",
+    "noise_onset",
+    "failure_onset",
+)
 type Row = dict[str, str]
-# Local type-check ignores below cover Matplotlib's untyped **kwargs annotations.
 
 
 def score_summary(rows: list[Row]) -> tuple[float, float]:
     values = [float(row["return_"]) for row in rows]
     return mean(values), stdev(values) if len(values) > 1 else 0.0
-
-
-def episode_curve(ax: Axes, rows: list[Row], title: str, color: str, healthy: float) -> None:
-    ax.plot(  # pyright: ignore[reportUnknownMemberType]
-        [int(row["end_step"]) for row in rows],
-        [float(row["return_"]) for row in rows],
-        "o-",
-        color=color,
-        markersize=4,
-        linewidth=1.3,
-        label="Episode return",
-    )
-    ax.axvline(int(rows[0]["onset"]), color="black", linestyle=":", label="Fault onset")  # pyright: ignore[reportUnknownMemberType]
-    ax.axhline(healthy, color="0.4", linestyle="--", linewidth=1, label="Healthy mean")  # pyright: ignore[reportUnknownMemberType]
-    ax.set(title=title, xlabel="Environment steps (episode end)", ylabel="Episode return")
-    ax.set_xlim(left=0)
-    ax.legend(fontsize=8, loc="best")  # pyright: ignore[reportUnknownMemberType]
-
-
-def fault_figure(rows: list[Row]) -> Figure:
-    figure, axes = plt.subplots(2, 2, figsize=(13, 9), layout="constrained")
-    healthy_rows = [row for row in rows if row["condition"] == "healthy"]
-    healthy, _ = score_summary(healthy_rows)
-
-    # A: compare constant noise magnitudes on a numeric axis, including sigma=0.
-    conditions = sorted(
-        {row["condition"] for row in rows if row["condition"].startswith("noise_")},
-        key=lambda name: float(name.removeprefix("noise_")),
-    )
-    noise_groups = [healthy_rows] + [
-        [row for row in rows if row["condition"] == name] for name in conditions
-    ]
-    sigmas = [0.0] + [float(name.removeprefix("noise_")) for name in conditions]
-    summaries = [score_summary(group) for group in noise_groups]
-    ax = axes[0, 0]
-    ax.errorbar(
-        sigmas,
-        [value for value, _ in summaries],
-        yerr=[sd for _, sd in summaries],
-        fmt="o-",
-        color=BLUE,
-        capsize=4,
-        linewidth=1.3,
-        label="Mean ± SD",
-    )
-    ax.set(
-        title="A  Constant sensor noise",
-        xlabel="Noise standard deviation σ",
-        ylabel="Episode return",
-    )
-    ax.text(
-        0.98,
-        0.03,
-        f"{len(healthy_rows)} episodes per noise level",
-        transform=ax.transAxes,
-        ha="right",
-        fontsize=9,
-        color="0.35",
-    )
-
-    # B: exclude episodes before onset and those that straddle it.
-    labels = ("x position", "y position", "x velocity", "y velocity", "Angle", "Angular velocity")
-    ax = axes[0, 1]
-    for index, sensor in enumerate(SENSORS):
-        selected = [
-            row
-            for row in rows
-            if row["condition"] == f"failure_{sensor}"
-            and int(row["start_step"]) >= int(row["onset"])
-        ]
-        if selected:
-            average, sd = score_summary(selected)
-            ax.scatter(
-                [index] * len(selected),
-                [float(row["return_"]) for row in selected],
-                color=ORANGE,
-                alpha=0.25,
-                s=18,
-                zorder=2,
-            )
-            ax.errorbar(index, average, yerr=sd, fmt="o", color=ORANGE, capsize=4, zorder=3)
-        ax.text(
-            index,
-            -0.18,
-            f"n={len(selected)}",
-            transform=ax.get_xaxis_transform(),
-            ha="center",
-            fontsize=8,
-            color="0.35",
-        )
-    ax.set_xticks(range(6), [name.replace(" ", "\n", 1) for name in labels])
-    ax.set(title="B  Frozen sensor", xlabel="", ylabel="Episode return")
-
-    # Use the same return scale for both controlled comparisons.
-    low = min(axes[0, 0].get_ylim()[0], axes[0, 1].get_ylim()[0])
-    high = max(200, axes[0, 0].get_ylim()[1], axes[0, 1].get_ylim()[1])
-    for ax in (axes[0, 0], axes[0, 1]):
-        ax.axhline(healthy, color="0.4", linestyle="--", linewidth=1, label="Healthy mean")
-        ax.axhline(200, color="0.6", linestyle=":", linewidth=1, label="Score = 200")
-        ax.set_ylim(low - 10, high + 10)
-    axes[0, 0].legend(fontsize=8)
-
-    noise = [row for row in rows if row["condition"] == "progressive_noise"]
-    failure = [row for row in rows if row["condition"] == "progressive_failure"]
-    episode_curve(axes[1, 0], noise, "C  Increasing noise over time", BLUE, healthy)
-    axes[1, 0].text(
-        0.98,
-        0.03,
-        f"Final σ = {float(noise[-1]['sigma_end']):.3f}",
-        transform=axes[1, 0].transAxes,
-        ha="right",
-        fontsize=9,
-        color="0.35",
-    )
-    sensor = SENSORS[int(failure[-1]["sensor"])]
-    episode_curve(axes[1, 1], failure, f"D  Persistent failure: {sensor}", ORANGE, healthy)
-    low = min(axes[1, 0].get_ylim()[0], axes[1, 1].get_ylim()[0])
-    high = max(axes[1, 0].get_ylim()[1], axes[1, 1].get_ylim()[1])
-    for ax in (axes[1, 0], axes[1, 1]):
-        ax.set_ylim(low, high)
-    figure.suptitle("LunarLander — sensor fault evaluation", fontsize=15)  # pyright: ignore[reportUnknownMemberType]
-    figure.supxlabel(  # pyright: ignore[reportUnknownMemberType]
-        "Whiskers: ±1 SD; faint dots: episodes.  B: only episodes entirely after onset.\n"
-        "C–D: one run each, with separate time axes; the fault persists across episodes.",
-        fontsize=9,
-        color="0.35",
-    )
-    return figure
 
 
 def healthy_figure(rows: list[Row]) -> Figure:
@@ -185,11 +62,232 @@ def healthy_figure(rows: list[Row]) -> Figure:
     return figure
 
 
-def plot(path: Path | None = RESULTS) -> Path:
+def onset_description(rows: list[Row]) -> str:
+    ranges = sorted({(int(row["onset_low"]), int(row["onset_high"])) for row in rows})
+    if ranges == [(0, 0)]:
+        return "Fault onset: step zero"
+    labels = [str(low) if low == high else f"{low}–{high}" for low, high in ranges]
+    return f"Fault onset: {', '.join(labels)} episode steps (uniform, inclusive)"
+
+
+def comparison_figure(experiment: str, rows: list[Row], healthy: float) -> Figure:
+    if experiment == "failure_sensor":
+        return failure_sensor_figure(rows, healthy)
+    onset_experiment = experiment in ("noise_onset", "failure_onset")
+    figure = plt.figure(  # pyright: ignore[reportUnknownMemberType]
+        figsize=(16, 6) if onset_experiment else (10, 5), layout="constrained"
+    )
+    ax = figure.add_subplot(1, 2 if onset_experiment else 1, 1)
+    scatter_ax = figure.add_subplot(1, 2, 2, sharey=ax) if onset_experiment else None
+    groups = [
+        [row for row in rows if row["condition"] == name]
+        for name in dict.fromkeys(row["condition"] for row in rows)
+    ]
+    if experiment in ("noise_growth", "noise_fixed"):
+        field = "growth_rate" if experiment == "noise_growth" else "fixed_sigma"
+        groups.sort(key=lambda group: float(group[0][field]))
+        positions = [float(group[0][field]) for group in groups]
+        xlabel = (
+            "Noise growth rate (σ per episode step)"
+            if experiment == "noise_growth"
+            else "Fixed noise standard deviation σ"
+        )
+        if experiment == "noise_growth" and min(positions) > 0:
+            ax.set(xscale="log")
+            ax.set_xticks(positions, [f"{value:g}" for value in positions])  # pyright: ignore[reportUnknownMemberType]
+        title = "Growing sensor noise" if experiment == "noise_growth" else "Fixed sensor noise"
+        title += f"\n{onset_description(rows)}"
+        if experiment == "noise_fixed":
+            positions = list(range(len(groups)))
+            ax.set_xticks(  # pyright: ignore[reportUnknownMemberType]
+                positions, [f"{float(group[0]['fixed_sigma']):g}" for group in groups]
+            )
+    else:
+        groups.sort(key=lambda group: (int(group[0]["onset_low"]), int(group[0]["onset_high"])))
+        positions = list(range(len(groups)))
+        labels = [f"{group[0]['onset_low']}–{group[0]['onset_high']}" for group in groups]
+        xlabel = "Onset range (episode steps, uniform inclusive)"
+        title = (
+            "Growing noise: onset timing"
+            if experiment == "noise_onset"
+            else "Sensor failure: onset timing"
+        )
+        # Keep episodes ending before onset: they are part of the onset-range experiment.
+        for index, group in enumerate(groups):
+            exposed = sum(int(row["length"]) >= int(row["onset"]) for row in group)
+            labels[index] += f"\n{exposed}/{len(group)} reached onset"
+        ax.set_xticks(positions, labels, fontsize=9)  # pyright: ignore[reportUnknownMemberType]
+        if experiment == "noise_onset":
+            title += f" (growth rate {float(rows[0]['growth_rate']):g})"
+    if experiment == "noise_fixed":
+        ax.boxplot(  # pyright: ignore[reportUnknownMemberType]
+            [[float(row["return_"]) for row in group] for group in groups],
+            positions=positions,
+            widths=0.7,
+            patch_artist=True,
+            manage_ticks=False,
+            showfliers=False,  # All episodes are already drawn as dots below.
+            boxprops={"facecolor": "#0072B240", "edgecolor": BLUE},
+            medianprops={"color": BLUE, "linewidth": 2},
+        )
+    else:
+        summaries = [score_summary(group) for group in groups]
+        ax.errorbar(  # pyright: ignore[reportUnknownMemberType]
+            positions,
+            [value for value, _ in summaries],
+            yerr=[sd for _, sd in summaries],
+            fmt="o-",
+            color=BLUE,
+            capsize=4,
+            label="Mean ± SD",
+        )
+    for position, group in zip(positions, groups, strict=True):
+        ax.scatter(  # pyright: ignore[reportUnknownMemberType]
+            [position] * len(group),
+            [float(row["return_"]) for row in group],
+            color=BLUE,
+            alpha=0.25,
+            s=18,
+        )
+    ax.set(title=title, xlabel=xlabel, ylabel="Episode return")
+    if scatter_ax is not None:
+        figure.suptitle(title)  # pyright: ignore[reportUnknownMemberType]
+        ax.set(title="Grouped by onset range")
+        for reached, marker, color, label in (
+            (True, "o", BLUE, "Reached onset"),
+            (False, "x", "0.5", "Ended before onset"),
+        ):
+            selected = [row for row in rows if (int(row["length"]) >= int(row["onset"])) == reached]
+            if selected:
+                scatter_ax.scatter(  # pyright: ignore[reportUnknownMemberType]
+                    [int(row["onset"]) for row in selected],
+                    [float(row["return_"]) for row in selected],
+                    marker=marker,
+                    color=color,
+                    alpha=0.6,
+                    s=25,
+                    label=label,
+                )
+        scatter_ax.set(
+            title="Individual episodes by sampled onset",
+            xlabel="Sampled onset (episode steps)",
+            xlim=(0, None),
+        )
+    for panel in figure.axes:
+        panel.axhline(healthy, color="0.4", linestyle="--", label="Healthy mean")  # pyright: ignore[reportUnknownMemberType]
+        panel.axhline(200, color="0.6", linestyle=":", label="Score = 200")  # pyright: ignore[reportUnknownMemberType]
+        panel.legend(fontsize=8)  # pyright: ignore[reportUnknownMemberType]
+    caption = "Dots: individual episodes; whiskers: ±1 SD. Faults reset each episode."
+    if experiment == "noise_fixed":
+        caption = (
+            "Boxes: middle 50%; line: median; whiskers: 1.5 × IQR; dots: episodes. "
+            "Faults reset each episode."
+        )
+    figure.supxlabel(caption, fontsize=9, color="0.35")  # pyright: ignore[reportUnknownMemberType]
+    return figure
+
+
+def failure_sensor_figure(rows: list[Row], healthy: float) -> Figure:
+    figure, ax = plt.subplots(figsize=(10, 5), layout="constrained")
+    groups = [
+        [float(row["return_"]) for row in rows if row["condition"] == sensor] for sensor in SENSORS
+    ]
+    ax.boxplot(  # pyright: ignore[reportUnknownMemberType]
+        groups,
+        tick_labels=[
+            f"{sensor.replace('_', ' ')}\n(n={len(group)})"
+            for sensor, group in zip(SENSORS, groups, strict=True)
+        ],
+        patch_artist=True,
+        showfliers=False,  # Individual episode dots include the outliers.
+        boxprops={"facecolor": "#0072B240", "edgecolor": BLUE},
+        medianprops={"color": BLUE, "linewidth": 2},
+    )
+    for position, group in enumerate(groups, start=1):
+        ax.scatter(  # pyright: ignore[reportUnknownMemberType]
+            [position] * len(group),
+            group,
+            color=BLUE,
+            alpha=0.25,
+            s=18,
+        )
+    ax.axhline(healthy, color="0.4", linestyle="--", label="Healthy mean")  # pyright: ignore[reportUnknownMemberType]
+    ax.axhline(200, color="0.6", linestyle=":", label="Score = 200")  # pyright: ignore[reportUnknownMemberType]
+    ax.set(
+        title=f"Frozen sensor: episode returns\n{onset_description(rows)}",
+        xlabel="Frozen sensor",
+        ylabel="Episode return",
+    )
+    ax.legend(fontsize=8)  # pyright: ignore[reportUnknownMemberType]
+    figure.supxlabel(  # pyright: ignore[reportUnknownMemberType]
+        "Boxes: middle 50%; line: median; whiskers: 1.5 × IQR; dots: episodes. "
+        "Faults reset each episode.",
+        fontsize=9,
+        color="0.35",
+    )
+    return figure
+
+
+def fault_summary_figure(rows: list[Row]) -> Figure:
+    figure, ax = plt.subplots(figsize=(8, 5), layout="constrained")
+    modes = ("healthy", "noise", "failure")
+    groups = [
+        [
+            float(row["return_"])
+            for row in rows
+            if row["experiment"] == mode or row["experiment"].startswith(f"{mode}_")
+        ]
+        for mode in modes
+    ]
+    ax.boxplot(  # pyright: ignore[reportUnknownMemberType]
+        groups,
+        tick_labels=[
+            f"{mode.capitalize()}\n(n={len(group)})"
+            for mode, group in zip(modes, groups, strict=True)
+        ],
+        patch_artist=True,
+        boxprops={"facecolor": "#0072B240", "edgecolor": BLUE},
+        medianprops={"color": BLUE, "linewidth": 2},
+        flierprops={"marker": "o", "markersize": 4, "alpha": 0.4},
+    )
+    ax.axhline(200, color="0.6", linestyle=":", label="Score = 200")  # pyright: ignore[reportUnknownMemberType]
+    ax.set(title="Healthy, noise, and failure: episode returns", ylabel="Episode return")
+    ax.legend(fontsize=8)  # pyright: ignore[reportUnknownMemberType]
+    figure.supxlabel(  # pyright: ignore[reportUnknownMemberType]
+        "All conditions pooled within each fault type; each episode has equal weight.\n"
+        "Boxes: middle 50%; line: median; whiskers: 1.5 × IQR; dots: outliers.",
+        fontsize=9,
+        color="0.35",
+    )
+    return figure
+
+
+def align_return_axes(figures: list[Figure]) -> None:
+    axes = [axis for figure in figures for axis in figure.axes]
+    # Include automatic margins, error bars, outliers, and reference lines.
+    low = min(axis.get_ylim()[0] for axis in axes)
+    high = max(axis.get_ylim()[1] for axis in axes)
+    axes[0].set_ylim(low, high)
+    ticks = axes[0].get_yticks()
+    for axis in axes:
+        axis.set_yticks(ticks)  # pyright: ignore[reportUnknownMemberType]
+        axis.set_ylim(low, high)
+
+
+def plot(path: Path | None = RESULTS) -> list[Path]:
     if path is None:
         path = sorted(model_path().parent.glob("evaluation-*/episodes.csv"))[-1]
     with path.open(newline="") as file:
         rows = list(csv.DictReader(file))
+    if not rows or "experiment" not in rows[0]:
+        raise ValueError("Expected a six-experiment CSV; rerun evaluate.py to create one.")
+    missing = set(EXPERIMENTS) - {row["experiment"] for row in rows}
+    if missing:
+        raise ValueError(f"Missing experiments: {', '.join(sorted(missing))}")
+    healthy_rows = [row for row in rows if row["experiment"] == "healthy"]
+    healthy, _ = score_summary(healthy_rows)
+    outputs: list[Path] = []
+    figures: list[tuple[str, Figure]] = []
     with plt.rc_context(  # pyright: ignore[reportUnknownMemberType]
         {
             "axes.spines.top": False,
@@ -200,17 +298,23 @@ def plot(path: Path | None = RESULTS) -> Path:
             "font.size": 10,
         }
     ):
-        figure = (
-            fault_figure(rows)
-            if any(row["condition"] != "healthy" for row in rows)
-            else healthy_figure(rows)
-        )
-        output = path.with_suffix(".png")
-        # Matplotlib leaves savefig's **kwargs untyped.
-        figure.savefig(output, dpi=160)  # pyright: ignore[reportUnknownMemberType]
-        plt.close(figure)
-    print(f"Saved {output}")
-    return output
+        for experiment in (*EXPERIMENTS, "fault_summary"):
+            selected = [row for row in rows if row["experiment"] == experiment]
+            if experiment == "fault_summary":
+                figure = fault_summary_figure(rows)
+            elif experiment == "healthy":
+                figure = healthy_figure(selected)
+            else:
+                figure = comparison_figure(experiment, selected, healthy)
+            figures.append((experiment, figure))
+        align_return_axes([figure for _, figure in figures])
+        for experiment, figure in figures:
+            output = path.parent / f"{experiment}.png"
+            figure.savefig(output, dpi=160)  # pyright: ignore[reportUnknownMemberType]
+            plt.close(figure)
+            outputs.append(output)
+            print(f"Saved {output}")
+    return outputs
 
 
 if __name__ == "__main__":

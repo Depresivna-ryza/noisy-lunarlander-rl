@@ -8,19 +8,23 @@ from typing import Any, cast
 import numpy as np
 import pygame
 import torch
+import wandb
 from numpy.typing import NDArray
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.logger import configure
+from stable_baselines3.common.vec_env import VecEnv
 
 from agent import ALGORITHM, RUNS, load_agent, new_agent
 from faults import make_lander
 
 SEED = 42
-DEVICE = "cpu"
-TOTAL_STEPS = 1_000_000 
+DEVICE: str = "cpu"
+TOTAL_STEPS = 1_000_000
 N_ENVS = 16
 VISUALIZE: int | None = None
 CHECKPOINT: Path | None = None  # Path("runs/<timestamp>/agent.zip") to resume.
+WANDB_PROJECT = "noisy-rl"
+WANDB_ENTITY: str | None = None  # Your W&B username/team, or the account default.
 
 
 def train(checkpoint: Path | None = CHECKPOINT) -> Path:
@@ -38,48 +42,65 @@ def train(checkpoint: Path | None = CHECKPOINT) -> Path:
         monitor_dir=str(folder),
         env_kwargs={"render_mode": "rgb_array" if VISUALIZE is not None else None},
     )
-    if checkpoint is None:
-        agent = new_agent(env, SEED, DEVICE)
-    else:
-        agent = load_agent(checkpoint, env=env, device=DEVICE)
-    agent.set_logger(configure(str(folder), ["stdout", "csv"]))
-    settings = {
-        "seed": SEED,
-        "device": DEVICE,
-        "steps": TOTAL_STEPS,
-        "n_envs": n_envs,
-        "visualize": VISUALIZE,
-        "checkpoint": str(checkpoint) if checkpoint else None,
-        "algorithm": ALGORITHM.__name__,
-        "n_steps": agent.n_steps,
-        "batch_size": agent.batch_size,
-        "n_epochs": agent.n_epochs,
-        "gamma": agent.gamma,
-        "gae_lambda": agent.gae_lambda,
-        "ent_coef": agent.ent_coef,
-        "learning_rate": agent.learning_rate,
-    }
-    (folder / "settings.json").write_text(json.dumps(settings, indent=2) + "\n")
-    callback = None
-    if VISUALIZE is not None:
-        callback = get_render_callback(VISUALIZE, env)
-    # SB3's optional callback annotation contains an unknown return type.
-    agent.learn(  # pyright: ignore[reportUnknownMemberType]
-        total_timesteps=TOTAL_STEPS,
-        reset_num_timesteps=checkpoint is None,
-        callback=callback,
-    )
-    path = folder / "agent.zip"
-    agent.save(path)
-    env.close()
-    if VISUALIZE is not None:
-        pygame.quit()
+    try:
+        if checkpoint is None:
+            agent = new_agent(env, SEED, DEVICE)
+        else:
+            agent = load_agent(checkpoint, env=env, device=DEVICE)
+        settings = {
+            "seed": SEED,
+            "device": DEVICE,
+            "steps": TOTAL_STEPS,
+            "n_envs": n_envs,
+            "visualize": VISUALIZE,
+            "checkpoint": str(checkpoint) if checkpoint else None,
+            "algorithm": ALGORITHM.__name__,
+            "n_steps": agent.n_steps,
+            "batch_size": agent.batch_size,
+            "n_epochs": agent.n_epochs,
+            "gamma": agent.gamma,
+            "gae_lambda": agent.gae_lambda,
+            "ent_coef": agent.ent_coef,
+            "learning_rate": agent.learning_rate,
+        }
+        (folder / "settings.json").write_text(json.dumps(settings, indent=2) + "\n")
+        with wandb.init(
+            project=WANDB_PROJECT,
+            entity=WANDB_ENTITY,
+            name=folder.name,
+            config=settings,
+            dir=str(folder),
+            sync_tensorboard=True,
+            job_type="train",
+        ) as run:
+            agent.set_logger(configure(str(folder), ["stdout", "csv", "tensorboard"]))
+            try:
+                callback = None
+                if VISUALIZE is not None:
+                    callback = get_render_callback(VISUALIZE, env)
+                # SB3's optional callback annotation contains an unknown return type.
+                agent.learn(  # pyright: ignore[reportUnknownMemberType]
+                    total_timesteps=TOTAL_STEPS,
+                    reset_num_timesteps=checkpoint is None,
+                    callback=callback,
+                )
+                path = folder / "agent.zip"
+                agent.save(path)
+                artifact = wandb.Artifact(f"agent-{run.id}", type="model")
+                artifact.add_file(str(path))
+                artifact.add_file(str(folder / "settings.json"))
+                run.log_artifact(artifact)
+            finally:
+                agent.logger.close()
+    finally:
+        env.close()
+        if VISUALIZE is not None:
+            pygame.quit()
     print(f"Saved {path}")
     return path
 
 
-
-def get_render_callback(every: int, env) -> Any:
+def get_render_callback(every: int, env: VecEnv) -> Any:
     pygame.init()
     screen = pygame.display.set_mode((600, 400))
     pygame.display.set_caption(f"LunarLander training — showing every {every} episodes")
@@ -103,6 +124,7 @@ def get_render_callback(every: int, env) -> Any:
             pygame.display.flip()
             clock.tick(50)
         return True
+
     return render_training
 
 

@@ -1,4 +1,4 @@
-"""Sensor faults live for the lifetime of a wrapper, across simulator resets."""
+"""Sensor faults progress within an episode and restart on every reset."""
 
 from typing import Any, Literal, cast
 
@@ -39,8 +39,10 @@ class SensorFault(gym.Wrapper[Observation, int, Observation, int]):
         super().__init__(env)
         self.mode = mode
         self.rng = np.random.default_rng(seed)
-        self.onset = int(self.rng.integers(onset_range[0], onset_range[1] + 1))
-        self.sensor = int(self.rng.integers(6)) if sensor is None else sensor
+        self.onset_range = onset_range
+        self.forced_sensor = sensor
+        self.onset = 0
+        self.sensor = 0 if sensor is None else sensor
         self.growth_rate = growth_rate
         self.fixed_sigma = fixed_sigma
         self.steps = 0
@@ -78,6 +80,16 @@ class SensorFault(gym.Wrapper[Observation, int, Observation, int]):
         options: dict[str, Any] | None = None,
     ) -> tuple[Observation, dict[str, Any]]:
         observation, info = self.env.reset(seed=seed, options=options)
+        if seed is not None:
+            self.rng = np.random.default_rng(seed)
+        self.steps = 0
+        self.frozen_value = None
+        self.onset = int(self.rng.integers(self.onset_range[0], self.onset_range[1] + 1))
+        self.sensor = (
+            int(self.rng.integers(len(SENSORS)))
+            if self.forced_sensor is None
+            else self.forced_sensor
+        )
         return self.degrade(observation), info
 
     def step(self, action: int) -> tuple[Observation, float, bool, bool, dict[str, Any]]:

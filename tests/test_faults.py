@@ -32,7 +32,7 @@ class CounterEnv(gym.Env[Observation, int]):
         return self.observation(), 1.0, False, False, {}
 
 
-def test_failure_starts_at_onset_and_survives_reset() -> None:
+def test_failure_starts_at_onset_and_resets_each_episode() -> None:
     env = SensorFault(CounterEnv(), "failure", onset_range=(2, 2), sensor=3)
     env.reset()
     first, *_ = env.step(0)
@@ -41,14 +41,17 @@ def test_failure_starts_at_onset_and_survives_reset() -> None:
     observation, *_ = env.step(0)
     np.testing.assert_array_equal(observation, [103, 103, 103, 102, 103, 103, 0, 1])
     observation, _ = env.reset()
-    assert env.steps == 3
-    assert observation[3] == 102
+    assert env.steps == 0
+    assert observation[3] == 100
     assert observation[0] == 100
+    observation, *_ = env.step(0)
+    assert observation[3] == 101
+    env.step(0)
     observation, *_ = env.step(0)
     assert observation[3] == 102
 
 
-def test_noise_age_counts_steps_not_resets_and_preserves_contacts() -> None:
+def test_noise_age_restarts_each_episode_and_preserves_contacts() -> None:
     env = SensorFault(CounterEnv(), "noise", onset_range=(2, 2), growth_rate=0.1)
     env.reset()
     env.step(0)
@@ -58,20 +61,20 @@ def test_noise_age_counts_steps_not_resets_and_preserves_contacts() -> None:
     env.step(0)
     assert env.sigma == 0.1
     observation, _ = env.reset()
-    assert env.steps == 3
-    assert env.sigma == 0.1
+    assert env.steps == 0
+    assert env.sigma == 0
     np.testing.assert_array_equal(observation[6:], [0, 1])
     assert observation.dtype == np.float32
-    assert not np.array_equal(observation[:6], np.full(6, 100))
+    np.testing.assert_array_equal(observation[:6], np.full(6, 100))
 
 
 def test_identical_fault_seeds_reproduce_random_onset_sensor_and_noise() -> None:
     left = SensorFault(CounterEnv(), "noise", seed=12, onset_range=(0, 3), fixed_sigma=0.5)
     right = SensorFault(CounterEnv(), "noise", seed=12, onset_range=(0, 3), fixed_sigma=0.5)
-    assert left.onset == right.onset
-    assert left.sensor == right.sensor
     left.reset()
     right.reset()
+    assert left.onset == right.onset
+    assert left.sensor == right.sensor
     for _ in range(10):
         np.testing.assert_array_equal(left.step(0)[0], right.step(0)[0])
 
@@ -82,3 +85,28 @@ def test_healthy_observations_are_unchanged() -> None:
     np.testing.assert_array_equal(observation, [100] * 6 + [0, 1])
     observation, *_ = env.step(0)
     np.testing.assert_array_equal(observation, [101] * 6 + [0, 1])
+
+
+def test_episode_seed_replays_fault_and_reset_resamples() -> None:
+    env = SensorFault(CounterEnv(), "failure", onset_range=(0, 100))
+    draws: set[tuple[int, int]] = set()
+    for seed in range(10):
+        env.reset(seed=seed)
+        draws.add((env.onset, env.sensor))
+        onset, sensor = env.onset, env.sensor
+        env.step(0)
+        env.reset(seed=seed)
+        assert (env.onset, env.sensor) == (onset, sensor)
+        assert env.frozen_value is None or env.onset == 0
+    assert len(draws) > 1
+
+
+def test_fixed_noise_restarts_immediately_at_zero_onset() -> None:
+    env = SensorFault(CounterEnv(), "noise", onset_range=(0, 0), fixed_sigma=0.5)
+    first, _ = env.reset(seed=42)
+    env.step(0)
+    second, _ = env.reset(seed=42)
+    assert env.steps == 0
+    assert env.sigma == 0.5
+    np.testing.assert_array_equal(first, second)
+    assert not np.array_equal(second[:6], np.full(6, 100))

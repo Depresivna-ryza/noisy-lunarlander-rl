@@ -12,7 +12,9 @@ dependencies = [
     "ruff>=0.17.6",
     "stable-baselines3>=2.9.2",
     "swig>=4.5.1",
+    "tensorboard>=2.21.0",
     "torch>=2.11.0",
+    "wandb>=0.31.2",
 ]
 
 [tool.uv.sources]

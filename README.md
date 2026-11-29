@@ -13,7 +13,7 @@ uv run python watch.py
 ```
 
 Run these commands individually. Training does not launch evaluation or fault experiments.
-Inspect the healthy evaluation and watch the agent before deciding whether to train more.
+Inspect the healthy results and watch the agent before deciding whether to train more.
 The default 100,000-step training is a short starting point, not a promise of reliable landings.
 PPO rounds the requested budget up to a full rollout (number of environments × 512 steps).
 
@@ -37,6 +37,27 @@ Visual training uses one environment and changes PPO's rollout batch size compar
 the default 16 environments. Set `VISUALIZE = None` for fast training without a window.
 GPU training works in either mode.
 
+## Weights & Biases
+
+Training logs PPO metrics (episode returns, losses, and throughput) to W&B, records the
+run settings, and uploads the final `agent.zip` and `settings.json` as a model artifact.
+Local CSV and TensorBoard logs remain in the timestamped training folder.
+
+Authenticate once, then train:
+
+```bash
+uv run wandb login
+uv run python train.py
+```
+
+Set `WANDB_PROJECT` and optionally `WANDB_ENTITY` in `train.py` to choose the destination.
+Each training invocation, including checkpoint continuation, creates a separate W&B run
+named after its local folder; the checkpoint path is recorded in the configuration.
+
+To train without a connection, use `WANDB_MODE=offline uv run python train.py`, then upload
+with `uv run wandb sync runs/<timestamp>/wandb/offline-run-*` when connected.
+Use `WANDB_MODE=disabled uv run python train.py` to disable W&B tracking and uploads.
+
 ## Files and configuration
 
 Edit constants at the top of each script; there is no command-line argument parsing.
@@ -45,11 +66,11 @@ Edit constants at the top of each script; there is no command-line argument pars
 | --- | --- |
 | `agent.py` | PPO construction, hyperparameters, loading, deterministic actions, model paths |
 | `train.py` | Training budget, GPU, seed, number of environments, optional checkpoint |
-| `faults.py` | LunarLander creation and persistent noise/frozen-sensor wrapper |
-| `evaluate.py` | Healthy evaluation and optional fault comparisons; episode CSVs |
-| `plot.py` | Individual healthy episode scores, or fault comparison/degradation plots |
+| `faults.py` | LunarLander creation and episode-local noise/frozen-sensor wrapper |
+| `evaluate.py` | All six evaluation experiments; episode CSVs |
+| `plot.py` | Six separate experiment plots |
 | `watch.py` | Watch a saved agent in a window |
-| `tests/test_faults.py` | Focused checks for timing, persistence, seeding, and observations |
+| `tests/test_faults.py` | Focused checks for timing, episode resets, seeding, and observations |
 
 Functions and concrete types keep the flow explicit. The only custom production class with
 behavior is the fault wrapper. Algorithm-specific creation/loading lives in `agent.py`;
@@ -58,7 +79,7 @@ There is no agent framework or plugin registry. Errors propagate normally.
 
 Training saves `runs/<timestamp>/agent.zip`, `settings.json`, `progress.csv`, and per-environment
 episode logs. Evaluation saves a timestamped subfolder alongside its chosen agent, containing
-`episodes.csv` and evaluation settings. Plotting adds `episodes.png`. `runs/` is gitignored.
+`episodes.csv` and evaluation settings. Plotting adds seven PNGs: one per experiment and a pooled fault summary. `runs/` is gitignored.
 
 By default training creates a fresh agent. To continue training, set `CHECKPOINT` in `train.py`
 to a `Path` pointing at an existing `agent.zip`. `TOTAL_STEPS` is then an additional budget,
@@ -78,37 +99,62 @@ train(Path("runs/<timestamp>/agent.zip"))
 ```
 
 To plot an older evaluation, set `RESULTS` in `plot.py` or call `plot(path)` with its CSV path.
-Fault evaluations produce four panels: constant-noise tolerance, frozen-sensor comparisons,
-increasing noise over time, and one persistent sensor failure over time. Whiskers show
-one standard deviation across episode returns, not confidence intervals. The frozen-sensor
-comparison uses only episodes that started after fault onset; faint dots show individual
-episodes. The two time-series panels have separate step axes and show one run each.
+Every evaluation runs all six experiments; `plot.py` writes a separate file for each:
+
+| Experiment | Plot file | Comparison |
+| --- | --- | --- |
+| Healthy | `healthy.png` | Individual episode returns, colored by outcome |
+| Noise growth rates | `noise_growth.png` | Return versus σ growth per step, sampled onset |
+| Fixed noise sigmas | `noise_fixed.png` | Boxplots of return for each fixed σ, sampled onset |
+| Failure of each sensor | `failure_sensor.png` | Return boxplots per frozen sensor, sampled onset |
+| Noise onset ranges | `noise_onset.png` | Grouped returns and scatter versus sampled onset, fixed growth rate |
+| Failure onset ranges | `failure_onset.png` | Grouped returns and scatter versus sampled onset, random sensor |
+
+`fault_summary.png` adds three boxplots for healthy, noise, and failure returns. It pools
+all conditions within each fault type, giving every episode equal weight, and labels the
+sample counts. Boxes show the middle 50%, the line marks the median, whiskers extend to
+the farthest observations within 1.5 × IQR, and dots show outliers.
+
+The sensor-failure figure has one boxplot per sensor, with medians, whiskers at 1.5 × IQR,
+and individual episode dots.
+
+All seven plots use the same episode-return limits and ticks, covering every plotted
+point, error bar, outlier, and reference line.
+
+Comparison plots show individual episodes and the healthy mean. Fixed-sigma boxplots show
+the middle 50%, medians, and whiskers extending to observations within 1.5 × IQR; other grouped comparisons show mean ± one
+standard deviation. Each onset figure has two panels with the same return scale: grouped
+returns by onset range and individual returns against the sampled onset in episode steps.
+The scatter distinguishes episodes that reached onset from those ending beforehand.
+Onset plots include all episodes and show how many reached the sampled onset.
+Episodes that finish before onset are valid outcomes of those ranges, so they remain in the
+summary. Plotting expects the new CSV schema; rerun evaluation for older results.
 
 ## Fault experiments
 
-After inspecting healthy performance, set `RUN_FAULTS = True` in `evaluate.py` and rerun it.
-It evaluates healthy observations, fixed noise levels, each of the six frozen sensors over
-three onset trials, and progressive noise/failure across episodes. Counts and noise levels
-are ordinary constants. This evaluates one trained agent, not multiple training seeds.
+Edit `EPISODES`, `GROWTH_RATES`, `NOISE_LEVELS`, `ONSET_RANGES`, and `GROWTH_RATE` in
+`evaluate.py` to adjust the sweeps. All six experiments always run, using one saved agent.
+Each condition uses the same environment/fault episode seed list and deterministic actions.
+The default is 20 episodes per condition. Growth-rate, fixed-sigma, and sensor sweeps use
+the wrapper’s default onset range of 0–1000 episode steps, sampled uniformly and inclusively.
+The onset sweeps sample from each configured inclusive range in episode action steps.
+Plot descriptions read the recorded onset ranges from the CSV, including for older runs.
+The failure onset sweep samples a sensor each episode, using the same seeds across ranges.
 
+Faults progress **within an episode** and always reset with the environment. Each reset
+clears the step counter and frozen value and samples a new onset and unforced sensor.
+An explicit reset seed reproduces the fault draws as well as the environment episode.
 Noise affects only the first six observations, using the same standard deviation in their
-existing units. It is not clipped. In progressive runs, standard deviation is zero at onset,
-then `GROWTH_RATE * (global_steps - onset)`. Use the fixed-noise sweep to tune `GROWTH_RATE`
-manually so useful performance persists for a while after onset; the default is provisional.
+existing units, without clipping. Growing noise has σ zero at onset and then
+`growth_rate * (episode_steps - onset)`. Fixed noise has its specified σ from onset.
+A failed sensor freezes at its observed value at onset until the end of that episode.
+Neither fault changes rewards or the two leg-contact observations.
 
-Onset is sampled once, uniformly from `ONSET_RANGE` inclusive, in global action steps.
-The fault counter and exact frozen sensor value survive episode resets. A fresh wrapper starts
-a new experiment. Normal failure runs choose a sensor randomly; controlled comparisons force
-each sensor in turn. Fixed-noise sweeps deliberately start at step zero with a constant sigma
-to measure tolerance independently of the progressive scenario. Neither fault changes rewards
-or the two leg-contact observations.
-
-Evaluation reuses environment seed lists across conditions, uses deterministic actions, and
-reports returns, score ≥200 counts, and rest counts. CSVs also distinguish crash/outside and
-timeouts, and record onset, sensor, global steps, and sigma. Rest is a proxy for landing, not
-proof of being on the pad. There is no automatic reliability gate. Repeated onset trials are
-exploratory: a sensor's importance can depend on the value and moment at which it freezes.
-With faults persisting across episodes, later episodes in a trial are not independent samples.
+Evaluation reports returns, score ≥200 counts, and rest counts. CSVs distinguish crash/outside
+and timeouts, recording episode length, sampled onset, onset range, sensor, frozen value,
+growth rate, fixed sigma, and final sigma. Rest is a landing proxy, not proof of being on the
+pad. There is no automatic reliability gate. These are evaluations of one trained agent,
+not results across multiple training seeds. Tune growth rates after inspecting the sweeps.
 
 ## Development and editors
 
@@ -170,8 +216,8 @@ number of steps.
  * Failure: one of the six sensors, chosen at random, freezes at its current
 value and never changes again.
 
-The fault starts at a random point in time and continues over all following
-episodes. Choose the growth rate of the noise such that the agent still
+The fault starts at a random point within an episode and continues over all following
+steps of that episode. Faults reset at the start of every episode. Choose the growth rate of the noise such that the agent still
 lands for a while before it starts to crash.
 
 3. Find out what the faults do to your agent. How much noise can it take?
