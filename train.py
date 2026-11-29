@@ -1,0 +1,110 @@
+"""Edit these constants, then run `uv run python train.py`."""
+
+import json
+from datetime import datetime
+from pathlib import Path
+from typing import Any, cast
+
+import numpy as np
+import pygame
+import torch
+from numpy.typing import NDArray
+from stable_baselines3.common.env_util import make_vec_env
+from stable_baselines3.common.logger import configure
+
+from agent import ALGORITHM, RUNS, load_agent, new_agent
+from faults import make_lander
+
+SEED = 42
+DEVICE = "cpu"
+TOTAL_STEPS = 1_000_000 
+N_ENVS = 16
+VISUALIZE: int | None = None
+CHECKPOINT: Path | None = None  # Path("runs/<timestamp>/agent.zip") to resume.
+
+
+def train(checkpoint: Path | None = CHECKPOINT) -> Path:
+    torch.set_num_threads(4)
+    if DEVICE == "cuda":
+        # Fail explicitly instead of SB3 silently falling back to CPU.
+        print(f"Training on {torch.cuda.get_device_name(0)}")
+    folder = RUNS / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    folder.mkdir(parents=True)
+    n_envs = 1 if VISUALIZE is not None else N_ENVS
+    env = make_vec_env(
+        make_lander,
+        n_envs=n_envs,
+        seed=SEED,
+        monitor_dir=str(folder),
+        env_kwargs={"render_mode": "rgb_array" if VISUALIZE is not None else None},
+    )
+    if checkpoint is None:
+        agent = new_agent(env, SEED, DEVICE)
+    else:
+        agent = load_agent(checkpoint, env=env, device=DEVICE)
+    agent.set_logger(configure(str(folder), ["stdout", "csv"]))
+    settings = {
+        "seed": SEED,
+        "device": DEVICE,
+        "steps": TOTAL_STEPS,
+        "n_envs": n_envs,
+        "visualize": VISUALIZE,
+        "checkpoint": str(checkpoint) if checkpoint else None,
+        "algorithm": ALGORITHM.__name__,
+        "n_steps": agent.n_steps,
+        "batch_size": agent.batch_size,
+        "n_epochs": agent.n_epochs,
+        "gamma": agent.gamma,
+        "gae_lambda": agent.gae_lambda,
+        "ent_coef": agent.ent_coef,
+        "learning_rate": agent.learning_rate,
+    }
+    (folder / "settings.json").write_text(json.dumps(settings, indent=2) + "\n")
+    callback = None
+    if VISUALIZE is not None:
+        callback = get_render_callback(VISUALIZE, env)
+    # SB3's optional callback annotation contains an unknown return type.
+    agent.learn(  # pyright: ignore[reportUnknownMemberType]
+        total_timesteps=TOTAL_STEPS,
+        reset_num_timesteps=checkpoint is None,
+        callback=callback,
+    )
+    path = folder / "agent.zip"
+    agent.save(path)
+    env.close()
+    if VISUALIZE is not None:
+        pygame.quit()
+    print(f"Saved {path}")
+    return path
+
+
+
+def get_render_callback(every: int, env) -> Any:
+    pygame.init()
+    screen = pygame.display.set_mode((600, 400))
+    pygame.display.set_caption(f"LunarLander training — showing every {every} episodes")
+    clock = pygame.time.Clock()
+    episode = 1
+
+    def render_training(_locals: dict[str, Any], _globals: dict[str, Any]) -> bool:
+        nonlocal episode
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return False  # Stop training and save the agent when the window closes.
+        # SB3 resets finished environments before calling this callback.
+        if cast(NDArray[np.bool_], _locals["dones"])[0]:
+            episode += 1
+            screen.fill((0, 0, 0))
+            pygame.display.flip()
+            pygame.display.set_caption(f"LunarLander training — episode {episode}")
+        if episode % every == 0:
+            frame = cast(NDArray[np.uint8], env.render())
+            screen.blit(pygame.surfarray.make_surface(frame.swapaxes(0, 1)), (0, 0))
+            pygame.display.flip()
+            clock.tick(50)
+        return True
+    return render_training
+
+
+if __name__ == "__main__":
+    train()

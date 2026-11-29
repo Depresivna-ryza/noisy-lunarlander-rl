@@ -1,0 +1,86 @@
+"""Sensor faults live for the lifetime of a wrapper, across simulator resets."""
+
+from typing import Any, Literal, cast
+
+import gymnasium as gym
+import numpy as np
+from numpy.typing import NDArray
+
+type Observation = NDArray[np.float32]
+type Lander = gym.Env[Observation, int]
+type Fault = Literal["healthy", "noise", "failure"]
+
+SENSORS = ("x", "y", "vx", "vy", "angle", "angular_velocity")
+
+
+def make_lander(render_mode: str | None = None) -> Lander:
+    return cast(
+        Lander,
+        gym.make(
+            "LunarLander-v3",
+            continuous=False,
+            enable_wind=False,
+            render_mode=render_mode,
+        ),
+    )
+
+
+class SensorFault(gym.Wrapper[Observation, int, Observation, int]):
+    def __init__(
+        self,
+        env: Lander,
+        mode: Fault,
+        seed: int = 0,
+        onset_range: tuple[int, int] = (0, 1000),
+        growth_rate: float = 0.00001,
+        fixed_sigma: float | None = None,
+        sensor: int | None = None,
+    ) -> None:
+        super().__init__(env)
+        self.mode = mode
+        self.rng = np.random.default_rng(seed)
+        self.onset = int(self.rng.integers(onset_range[0], onset_range[1] + 1))
+        self.sensor = int(self.rng.integers(6)) if sensor is None else sensor
+        self.growth_rate = growth_rate
+        self.fixed_sigma = fixed_sigma
+        self.steps = 0
+        self.frozen_value: float | None = None
+        # Gaussian noise is unbounded; the two leg-contact observations stay intact.
+        space = cast(gym.spaces.Box, env.observation_space)
+        low, high = space.low.copy(), space.high.copy()
+        low[:6], high[:6] = -np.inf, np.inf
+        self.observation_space = gym.spaces.Box(low, high, dtype=np.float32)
+
+    @property
+    def sigma(self) -> float:
+        if self.mode != "noise" or self.steps < self.onset:
+            return 0.0
+        if self.fixed_sigma is not None:
+            return self.fixed_sigma
+        return self.growth_rate * (self.steps - self.onset)
+
+    def degrade(self, observation: Observation) -> Observation:
+        result = observation.copy()
+        if self.steps < self.onset:
+            return result
+        if self.mode == "noise":
+            result[:6] += self.rng.normal(0, self.sigma, size=6).astype(np.float32)
+        elif self.mode == "failure":
+            if self.frozen_value is None:
+                self.frozen_value = float(result[self.sensor])
+            result[self.sensor] = self.frozen_value
+        return result
+
+    def reset(
+        self,
+        *,
+        seed: int | None = None,
+        options: dict[str, Any] | None = None,
+    ) -> tuple[Observation, dict[str, Any]]:
+        observation, info = self.env.reset(seed=seed, options=options)
+        return self.degrade(observation), info
+
+    def step(self, action: int) -> tuple[Observation, float, bool, bool, dict[str, Any]]:
+        observation, reward, terminated, truncated, info = self.env.step(action)
+        self.steps += 1
+        return self.degrade(observation), float(reward), terminated, truncated, info

@@ -1,0 +1,44 @@
+[project]
+name = "noisy-rl"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "basedpyright>=1.40.2",
+    "gymnasium[box2d]>=1.4.0",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "pygame-ce>=2.5.8",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+    "stable-baselines3>=2.9.2",
+    "swig>=4.5.1",
+    "torch>=2.11.0",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.basedpyright]
+typeCheckingMode = "strict"
+pythonVersion = "3.12"
+venvPath = "."
+venv = ".venv"
+include = ["*.py", "tests"]
+reportMissingTypeStubs = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
