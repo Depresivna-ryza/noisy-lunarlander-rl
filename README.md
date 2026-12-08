@@ -169,6 +169,9 @@ summary. Plotting expects the new CSV schema; rerun evaluation for older results
 
 Edit `EPISODES`, `GROWTH_RATES`, `NOISE_LEVELS`, `ONSET_RANGES`, and `GROWTH_RATE` in
 `evaluate.py` to adjust the sweeps. All six experiments always run, using one saved agent.
+Set `PINK_NOISE = True` in `evaluate.py` to use correlated pink sensor noise in all noise
+experiments; the default `False` keeps the existing independent white noise. The episode CSV
+records the selected mode in its `pink_noise` column and `settings.json` records it globally.
 Each condition uses the same environment/fault episode seed list and deterministic actions.
 The default is 20 episodes per condition. Growth-rate, fixed-sigma, and sensor sweeps use
 the wrapper’s default onset range of 0–1000 episode steps, sampled uniformly and inclusively.
@@ -182,6 +185,8 @@ An explicit reset seed reproduces the fault draws as well as the environment epi
 Noise affects only the first six observations, using the same standard deviation in their
 existing units, without clipping. Growing noise has σ zero at onset and then
 `growth_rate * (episode_steps - onset)`. Fixed noise has its specified σ from onset.
+Set `pink_noise=True` on `SensorFault` for correlated 1/f-like Gaussian sensor noise; the
+default `pink_noise=False` keeps independent white Gaussian noise.
 A failed sensor freezes at its observed value at onset until the end of that episode.
 Neither fault changes rewards or the two leg-contact observations.
 

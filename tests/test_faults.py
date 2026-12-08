@@ -110,3 +110,36 @@ def test_fixed_noise_restarts_immediately_at_zero_onset() -> None:
     assert env.sigma == 0.5
     np.testing.assert_array_equal(first, second)
     assert not np.array_equal(second[:6], np.full(6, 100))
+
+
+def test_pink_noise_is_correlated_deterministic_and_preserves_contacts() -> None:
+    left = SensorFault(
+        CounterEnv(),
+        "noise",
+        seed=42,
+        onset_range=(0, 0),
+        fixed_sigma=0.5,
+        pink_noise=True,
+    )
+    right = SensorFault(
+        CounterEnv(),
+        "noise",
+        seed=42,
+        onset_range=(0, 0),
+        fixed_sigma=0.5,
+        pink_noise=True,
+    )
+    left.reset()
+    right.reset()
+
+    left_samples = []
+    right_samples = []
+    for _ in range(20):
+        left_observation, *_ = left.step(0)
+        right_observation, *_ = right.step(0)
+        left_samples.append(left_observation[0])
+        right_samples.append(right_observation[0])
+
+    np.testing.assert_array_equal(left_observation[6:], [0, 1])
+    np.testing.assert_allclose(left_samples, right_samples)
+    assert np.mean(np.diff(left_samples) ** 2) < np.var(left_samples)

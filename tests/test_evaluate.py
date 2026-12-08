@@ -37,6 +37,7 @@ def test_evaluation_runs_all_six_sweeps_with_episode_local_faults(tmp_path: Path
         patch.object(evaluate, "load_agent"),
         patch.object(evaluate, "choose_action", return_value=0),
         patch.object(evaluate, "make_lander", side_effect=ShortEpisode),
+        patch.object(evaluate, "PINK_NOISE", False),
     ):
         output = evaluate.evaluate(tmp_path / "agent.zip")
     with output.open(newline="") as file:
@@ -73,3 +74,19 @@ def test_evaluation_runs_all_six_sweeps_with_episode_local_faults(tmp_path: Path
             else:
                 assert row["frozen_value"] == ""
     assert (output.parent / "settings.json").exists()
+
+
+def test_evaluation_records_pink_noise_selection(tmp_path: Path) -> None:
+    with (
+        patch.object(evaluate, "EPISODES", 1),
+        patch.object(evaluate, "load_agent"),
+        patch.object(evaluate, "choose_action", return_value=0),
+        patch.object(evaluate, "make_lander", side_effect=ShortEpisode),
+        patch.object(evaluate, "PINK_NOISE", True),
+    ):
+        output = evaluate.evaluate(tmp_path / "agent.zip")
+
+    with output.open(newline="") as file:
+        rows = list(csv.DictReader(file))
+    for row in rows:
+        assert (row["pink_noise"] == "True") == row["experiment"].startswith("noise")

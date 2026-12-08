@@ -70,6 +70,12 @@ def onset_description(rows: list[Row]) -> str:
     return f"Fault onset: {', '.join(labels)} episode steps (uniform, inclusive)"
 
 
+def noise_description(rows: list[Row]) -> str:
+    if rows and rows[0].get("pink_noise", "").lower() == "true":
+        return "Pink noise"
+    return ""
+
+
 def comparison_figure(experiment: str, rows: list[Row], healthy: float) -> Figure:
     if experiment == "failure_sensor":
         return failure_sensor_figure(rows, healthy)
@@ -96,6 +102,9 @@ def comparison_figure(experiment: str, rows: list[Row], healthy: float) -> Figur
             ax.set(xscale="log")
             ax.set_xticks(positions, [f"{value:g}" for value in positions])  # pyright: ignore[reportUnknownMemberType]
         title = "Growing sensor noise" if experiment == "noise_growth" else "Fixed sensor noise"
+        noise_label = noise_description(rows)
+        if noise_label:
+            title += f" — {noise_label}"
         title += f"\n{onset_description(rows)}"
         if experiment == "noise_fixed":
             positions = list(range(len(groups)))
@@ -119,6 +128,9 @@ def comparison_figure(experiment: str, rows: list[Row], healthy: float) -> Figur
         ax.set_xticks(positions, labels, fontsize=9)  # pyright: ignore[reportUnknownMemberType]
         if experiment == "noise_onset":
             title += f" (growth rate {float(rows[0]['growth_rate']):g})"
+            noise_label = noise_description(rows)
+            if noise_label:
+                title += f" — {noise_label}"
     if experiment == "noise_fixed":
         ax.boxplot(  # pyright: ignore[reportUnknownMemberType]
             [[float(row["return_"]) for row in group] for group in groups],

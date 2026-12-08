@@ -19,6 +19,7 @@ GROWTH_RATES = (0.00001, 0.00003, 0.0001, 0.0003, 0.001, 0.003, 0.01, 0.03)
 NOISE_LEVELS = (0.01, 0.03, 0.06, 0.1, 0.15, 0.2, 0.45, 0.6)
 ONSET_RANGES = ((0, 0), (0, 100), (100, 300), (300, 600), (600, 1000))
 GROWTH_RATE = 0.0003  # Held constant in the noise onset sweep.
+PINK_NOISE = False  # True for pink noise, False for white noise in the noise onset sweep.
 
 
 @dataclass
@@ -37,6 +38,7 @@ class Episode:
     frozen_value: float | None
     growth_rate: float
     fixed_sigma: float | None
+    pink_noise: bool
     sigma_end: float
 
 
@@ -81,6 +83,7 @@ def rollout(
                     frozen_value=env.frozen_value,
                     growth_rate=env.growth_rate if env.mode == "noise" else 0.0,
                     fixed_sigma=env.fixed_sigma,
+                    pink_noise=env.pink_noise,
                     sigma_end=env.sigma,
                 )
             )
@@ -111,7 +114,13 @@ def evaluate(path: Path | None = MODEL) -> Path:
     for rate in GROWTH_RATES:
         rows += rollout(
             agent,
-            SensorFault(make_lander(), "noise", onset_range=(0, 400), growth_rate=rate),
+            SensorFault(
+                make_lander(),
+                "noise",
+                onset_range=(0, 400),
+                growth_rate=rate,
+                pink_noise=PINK_NOISE,
+            ),
             "noise_growth",
             f"growth_{rate}",
             EPISODES,
@@ -119,7 +128,13 @@ def evaluate(path: Path | None = MODEL) -> Path:
     for sigma in NOISE_LEVELS:
         rows += rollout(
             agent,
-            SensorFault(make_lander(), "noise", onset_range=(0, 400), fixed_sigma=sigma),
+            SensorFault(
+                make_lander(),
+                "noise",
+                onset_range=(0, 400),
+                fixed_sigma=sigma,
+                pink_noise=PINK_NOISE,
+            ),
             "noise_fixed",
             f"sigma_{sigma}",
             EPISODES,
@@ -136,7 +151,13 @@ def evaluate(path: Path | None = MODEL) -> Path:
         for onset in ONSET_RANGES:
             rows += rollout(
                 agent,
-                SensorFault(make_lander(), mode, onset_range=onset, growth_rate=GROWTH_RATE),
+                SensorFault(
+                    make_lander(),
+                    mode,
+                    onset_range=onset,
+                    growth_rate=GROWTH_RATE,
+                    pink_noise=PINK_NOISE if mode == "noise" else False,
+                ),
                 f"{mode}_onset",
                 f"onset_{onset[0]}_{onset[1]}",
                 EPISODES,
@@ -154,6 +175,7 @@ def evaluate(path: Path | None = MODEL) -> Path:
         "noise_levels": NOISE_LEVELS,
         "onset_ranges": ONSET_RANGES,
         "onset_noise_growth_rate": GROWTH_RATE,
+        "pink_noise": PINK_NOISE,
         "fault_reset": "every episode; onset and unforced sensor resampled",
     }
     (folder / "settings.json").write_text(json.dumps(settings, indent=2) + "\n")

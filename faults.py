@@ -11,6 +11,7 @@ type Lander = gym.Env[Observation, int]
 type Fault = Literal["healthy", "noise", "failure"]
 
 SENSORS = ("x", "y", "vx", "vy", "angle", "angular_velocity")
+PINK_NOISE_DECAY = 0.95
 
 
 def make_lander(render_mode: str | None = None) -> Lander:
@@ -35,18 +36,21 @@ class SensorFault(gym.Wrapper[Observation, int, Observation, int]):
         growth_rate: float = 0.00001,
         fixed_sigma: float | None = None,
         sensor: int | None = None,
+        pink_noise: bool = False,
     ) -> None:
         super().__init__(env)
         self.mode = mode
         self.rng = np.random.default_rng(seed)
         self.onset_range = onset_range
         self.forced_sensor = sensor
+        self.pink_noise = pink_noise
         self.onset = 0
         self.sensor = 0 if sensor is None else sensor
         self.growth_rate = growth_rate
         self.fixed_sigma = fixed_sigma
         self.steps = 0
         self.frozen_value: float | None = None
+        self.pink_state = np.zeros(6, dtype=np.float64)
         # Gaussian noise is unbounded; the two leg-contact observations stay intact.
         space = cast(gym.spaces.Box, env.observation_space)
         low, high = space.low.copy(), space.high.copy()
@@ -66,7 +70,15 @@ class SensorFault(gym.Wrapper[Observation, int, Observation, int]):
         if self.steps < self.onset:
             return result
         if self.mode == "noise":
-            result[:6] += self.rng.normal(0, self.sigma, size=6).astype(np.float32)
+            if self.pink_noise:
+                result[:6] += (self.pink_state * self.sigma).astype(np.float32)
+                white = self.rng.normal(0, 1, size=6)
+                self.pink_state = (
+                    PINK_NOISE_DECAY * self.pink_state
+                    + np.sqrt(1.0 - PINK_NOISE_DECAY**2) * white
+                )
+            else:
+                result[:6] += self.rng.normal(0, self.sigma, size=6).astype(np.float32)
         elif self.mode == "failure":
             if self.frozen_value is None:
                 self.frozen_value = float(result[self.sensor])
@@ -84,6 +96,11 @@ class SensorFault(gym.Wrapper[Observation, int, Observation, int]):
             self.rng = np.random.default_rng(seed)
         self.steps = 0
         self.frozen_value = None
+        self.pink_state = (
+            self.rng.normal(0, 1, size=6).astype(np.float64)
+            if self.pink_noise
+            else np.zeros(6, dtype=np.float64)
+        )
         self.onset = int(self.rng.integers(self.onset_range[0], self.onset_range[1] + 1))
         self.sensor = (
             int(self.rng.integers(len(SENSORS)))
