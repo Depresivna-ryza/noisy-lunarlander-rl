@@ -94,6 +94,36 @@ score. Retrain to fit healthy error scales and enable the new scoring defaults.
 Evaluation accepts all three monitors, including older VAE checkpoints, and reports
 healthy alarms and post-onset detection delays for noise and each frozen sensor.
 
+## Sensor identification
+
+Run `uv run python evaluate_sensor_identification.py` to test which frozen sensor the
+predictor identifies when it raises an alarm. The script selects the latest predictor
+checkpoint for `MODEL`, or the explicit `MONITOR` path. Defaults are 20 complete episodes
+per sensor, paired seeds starting at 50000, and fault onset at step 100.
+
+The agent and monitor run normally until each episode terminates or truncates. At the
+first post-onset alarm, the script makes one sensor prediction from the largest mean
+normalized prediction error over the monitor's rolling score window. Only observations
+available at that alarm are used. All eight features contribute to the alarm; the six
+faultable continuous sensors are identification candidates. Fault labels and onset are
+evaluator metadata and never enter the prediction model. Earlier false alarms are
+recorded separately; episodes without a post-onset alarm are excluded from classification.
+
+There is one evaluation: **identification accuracy among detected faults**. Per-sensor
+accuracy is correct guesses divided by detected episodes for that true sensor. Sensors
+with no detected episodes show N/A. Missed faults do not enter any accuracy denominator
+or confusion-matrix cell. Use `evaluate_monitor.py` to evaluate missed faults and healthy
+false alarms separately.
+
+Outputs are saved beside the checkpoint under `identification-*/`:
+
+- `classification.png`: one annotated confusion matrix and a per-sensor accuracy plot.
+- `metrics.json`: overall accuracy, confusion counts, per-sensor accuracy and support,
+  plus the numbers of included and excluded episodes.
+- `episodes.csv`: detected episodes only, with the true and predicted sensor, alarm step,
+  episode length, and whether an alarm occurred before onset.
+- `settings.json`: onset, seeds, monitor configuration, threshold, and evaluation rule.
+
 ## Weights & Biases
 
 Training logs PPO metrics (episode returns, losses, and throughput) to W&B, records the

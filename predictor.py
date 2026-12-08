@@ -154,10 +154,14 @@ class PredictorMonitor(Monitor):
             errors.append(predicted - targets[start:end])
         return torch.cat(errors)
 
+    def feature_scores(self, observations: Tensor, actions: Tensor, targets: Tensor) -> Tensor:
+        """Squared healthy-error-normalized residuals for each observation feature."""
+        errors = self._prediction_errors(observations, actions, targets)
+        return (errors / self.error_scale).square()
+
     def scores(self, observations: Tensor, actions: Tensor, targets: Tensor) -> Tensor:
         """Instantaneous MSE scaled by each channel's healthy prediction-error RMS."""
-        errors = self._prediction_errors(observations, actions, targets)
-        return (errors / self.error_scale).square().mean(dim=1)
+        return self.feature_scores(observations, actions, targets).mean(dim=1)
 
     def episode_scores(self, trajectory: Trajectory) -> Tensor:
         """Match online scores, including warmup and causal averaging, for one episode."""
