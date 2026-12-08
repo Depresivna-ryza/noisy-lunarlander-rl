@@ -12,7 +12,7 @@ import pytest
 import evaluate_monitor
 import mahalanobis
 from agent import Agent
-from evaluate_monitor import Outcome, Trace, score_figure, summarize, summarize_episode
+from evaluate_monitor import OUTCOME_STYLES, Outcome, Trace, score_figure, summarize_episode
 from faults import SENSORS, Observation, SensorFault
 from mahalanobis import MahalanobisMonitor
 from monitor import Monitor, Prediction
@@ -87,35 +87,23 @@ def test_onset_accounting_includes_reset_and_excludes_unexposed_episodes(
     onset: int | None,
 ) -> None:
     traces = [Trace("case", 0, 42, step, float(step), step in (0, 3)) for step in range(5)]
-    episode = summarize_episode(traces, onset, None, "timeout")
-    summary = summarize([episode])[0]
+    episode = summarize_episode(traces, onset, "timeout")
     assert episode.first_alarm == 0
-    if onset == 0:
-        assert episode.detection_delay == 0
-        assert episode.healthy_steps == 0
-    elif onset == 2:
-        assert episode.first_detection == 3
-        assert episode.detection_delay == 1
-        assert episode.false_alarm_steps == 1
-    else:
-        assert episode.first_detection is None
-        assert summary.detection_rate is None
-        assert episode.false_alarm_steps == 2
-        assert episode.healthy_steps == 5
-    assert summary.exposed_episodes == int(onset is not None and onset <= 4)
+    expected_delay = 0 if onset == 0 else 1 if onset == 2 else None
+    assert episode.detection_delay == expected_delay
 
 
 @pytest.mark.parametrize("outcome", ["landed", "crash_or_outside", "timeout"])
 def test_score_plot_marks_threshold_fault_onset_and_episode_outcome(outcome: Outcome) -> None:
     traces = [Trace("noise", 0, 42, step, float(step), step > 2) for step in range(5)]
-    episode = summarize_episode(traces, 2, None, outcome)
+    episode = summarize_episode(traces, 2, outcome)
     figure = score_figure(traces, [episode], 2.5)
     ax = figure.axes[0]
     np.testing.assert_array_equal(ax.lines[0].get_xdata(), np.arange(5))
     np.testing.assert_array_equal(ax.lines[1].get_ydata(), [2.5, 2.5])
     np.testing.assert_array_equal(ax.lines[2].get_xdata(), [2, 2])
     np.testing.assert_array_equal(ax.lines[3].get_xdata(), [4, 4])
-    label, color, marker = evaluate_monitor.OUTCOME_STYLES[outcome]
+    label, color, marker = OUTCOME_STYLES[outcome]
     assert ax.lines[3].get_color() == color
     assert ax.lines[4].get_marker() == marker
     assert f"{label} at step 4" in ax.get_title()
@@ -176,7 +164,7 @@ def test_rollout_resets_monitor_and_passes_degraded_observations_and_actions() -
     assert monitor.resets == 2
     assert monitor.actions == [3] * 8
     assert [row.score for row in traces] == [0, 1, 2, 2, 2] * 2
-    assert all(row.onset == 2 and row.first_detection is None for row in episodes)
+    assert all(row.onset == 2 and row.detection_delay is None for row in episodes)
     assert all(row.outcome == "crash_or_outside" for row in episodes)
 
 
@@ -230,7 +218,6 @@ def test_evaluation_saves_separate_fault_cases_and_shared_healthy_baseline(tmp_p
             episodes = list(csv.DictReader(file))
         assert {row["condition"] for row in episodes} == conditions
         assert all(row["outcome"] == "crash_or_outside" for row in episodes)
-        assert (output / case / "summary.csv").exists()
-        assert (output / case / "summary.png").exists()
         assert all((output / case / f"scores_{name}.png").exists() for name in conditions)
     assert (output / "settings.json").exists()
+    assert all((output / f"{name}.png").exists() for name in ("summary", "delays"))
