@@ -6,8 +6,11 @@ Fault metadata is used only for evaluation, never passed to the monitor.
 
 import csv
 import json
+import os
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime
+from multiprocessing import get_context
 from pathlib import Path
 from statistics import mean
 from typing import Literal
@@ -20,7 +23,7 @@ import matplotlib.pyplot as plt
 from matplotlib.figure import Figure
 
 from agent import Agent, choose_action, load_agent, model_path
-from faults import SENSORS, SensorFault, make_lander
+from faults import SENSORS, Fault, SensorFault, make_lander
 from mahalanobis import MahalanobisMonitor
 from monitor import Monitor
 
@@ -30,6 +33,10 @@ EPISODES = 20
 SEED = 30_000
 ONSET_RANGE = (0, 400)
 GROWTH_RATE_SIGMA = 0.001
+WORKERS = min(8, os.cpu_count() or 1)
+
+_worker_monitor: Monitor | None = None
+_worker_agent: Agent | None = None
 
 type Outcome = Literal["landed", "crash_or_outside", "timeout"]
 OUTCOME_STYLES = {
@@ -283,18 +290,46 @@ def save_results(
         plt.close(figure)
 
 
+def _condition(
+    specification: tuple[str, Fault, int | None],
+) -> tuple[str, list[Trace], list[Episode]]:
+    monitor = _worker_monitor
+    agent = _worker_agent
+    if monitor is None or agent is None:
+        raise RuntimeError("evaluation worker has no monitor.")
+    condition, mode, sensor = specification
+    env = SensorFault(
+        make_lander(),
+        mode,
+        onset_range=ONSET_RANGE,
+        growth_rate=GROWTH_RATE_SIGMA,
+        sensor=sensor,
+    )
+    traces, episodes = rollout(monitor, agent, env, condition)
+    return condition, traces, episodes
+
+
 def evaluate(monitor: Monitor, agent: Agent, folder: Path) -> Path:
-    """Shared evaluator; adding a monitor requires only changing construction/loading."""
+    """Shared evaluator; each condition runs in its own worker process."""
+    global _worker_monitor, _worker_agent
+    _worker_monitor, _worker_agent = monitor, agent
+    specifications: list[tuple[str, Fault, int | None]] = [
+        ("healthy", "healthy", None),
+        ("noise", "noise", None),
+        *((name, "failure", sensor) for sensor, name in enumerate(SENSORS)),
+    ]
+    with ProcessPoolExecutor(
+        max_workers=min(WORKERS, len(specifications)),
+        mp_context=get_context("fork"),
+    ) as pool:
+        outcomes = {
+            condition: (traces, episodes)
+            for condition, traces, episodes in pool.map(_condition, specifications)
+        }
+    _worker_monitor, _worker_agent = None, None
     folder.mkdir()
-    healthy_traces, healthy_episodes = rollout(
-        monitor, agent, SensorFault(make_lander(), "healthy"), "healthy"
-    )
-    noise_traces, noise_episodes = rollout(
-        monitor,
-        agent,
-        SensorFault(make_lander(), "noise", onset_range=ONSET_RANGE, growth_rate=GROWTH_RATE_SIGMA),
-        "noise",
-    )
+    healthy_traces, healthy_episodes = outcomes["healthy"]
+    noise_traces, noise_episodes = outcomes["noise"]
     save_results(
         folder / "noise",
         healthy_traces + noise_traces,
@@ -303,13 +338,8 @@ def evaluate(monitor: Monitor, agent: Agent, folder: Path) -> Path:
     )
     failure_traces: list[Trace] = []
     failure_episodes: list[Episode] = []
-    for sensor, name in enumerate(SENSORS):
-        traces, episodes = rollout(
-            monitor,
-            agent,
-            SensorFault(make_lander(), "failure", onset_range=ONSET_RANGE, sensor=sensor),
-            name,
-        )
+    for name in SENSORS:
+        traces, episodes = outcomes[name]
         failure_traces.extend(traces)
         failure_episodes.extend(episodes)
     save_results(
