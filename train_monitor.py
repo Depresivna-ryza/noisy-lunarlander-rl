@@ -39,7 +39,7 @@ def train(
     monitor.save(output)
     if isinstance(monitor, PredictorMonitor):
         parameters = asdict(monitor.config)
-        score = "Next observation standardized prediction MSE"
+        score = "Causal rolling mean of healthy-error-normalized next-observation MSE"
     elif isinstance(monitor, VAEMonitor):
         parameters = asdict(monitor.config)
         score = "Newest observation standardized reconstruction MSE (posterior mean)"

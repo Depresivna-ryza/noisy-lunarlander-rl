@@ -27,7 +27,8 @@ class PredictorConfig:
     train_seed: int = 10_000
     calibration_seed: int = 20_000
     model_seed: int = 42
-    threshold_quantile: float = 0.80  # Quantile of healthy episode maxima.
+    score_window: int = 32
+    threshold_quantile: float = 0.95  # Quantile of healthy episode maxima.
 
 
 class NextObservationPredictor(nn.Module):
@@ -52,6 +53,7 @@ class Checkpoint(TypedDict):
     state_dict: dict[str, Tensor]
     mean: Tensor
     scale: Tensor
+    error_scale: Tensor
     threshold: float
 
 
@@ -59,8 +61,9 @@ class PredictorMonitor(Monitor):
     """Predict all eight readings using only preceding observations and chosen actions.
 
     A window of W observations and W actions predicts the observation after action W.
-    The first W - 1 action steps cannot alarm. Received observations always enter
-    history, including after alarms; predictions never replace received readings.
+    The first W - 1 action steps cannot alarm. Scores average the most recent
+    score_window errors, with zeros before the first prediction. Received observations
+    always enter history, including after alarms; predictions never replace readings.
     """
 
     mean: Tensor
@@ -70,10 +73,14 @@ class PredictorMonitor(Monitor):
     def __init__(self, config: PredictorConfig = PredictorConfig()) -> None:
         if config.window_size < 1:
             raise ValueError("window_size must be at least 1")
+        if config.score_window < 1:
+            raise ValueError("score_window must be at least 1")
         self.config = config
+        self.error_scale = torch.ones(8)
         self.model = NextObservationPredictor(config)
         self.observations: deque[Tensor] = deque(maxlen=config.window_size)
         self.actions: deque[int] = deque(maxlen=config.window_size)
+        self.score_history: deque[float] = deque(maxlen=config.score_window)
         self.prediction = Prediction(0.0, False)
 
     def windows(self, trajectories: list[Trajectory]) -> tuple[Tensor, Tensor, Tensor]:
@@ -122,37 +129,51 @@ class PredictorMonitor(Monitor):
                 flush=True,
             )
         self.model.eval()
+        errors = self._prediction_errors(observations, actions, targets)
+        self.error_scale = errors.square().mean(dim=0).sqrt().clamp_min(1e-8)
         self.calibrate(agent)
 
     def calibrate(self, agent: Agent) -> None:
         """Calibrate on held-out healthy episode maxima, including zero for short episodes."""
         config = self.config
         calibration = healthy_episodes(agent, config.calibration_episodes, config.calibration_seed)
-        maxima = [
-            self.scores(*self.windows([episode])).max()
-            if len(episode[0]) > config.window_size
-            else torch.tensor(0.0)
-            for episode in calibration
-        ]
+        maxima = [self.episode_scores(episode).max() for episode in calibration]
         self.threshold = torch.quantile(torch.stack(maxima), config.threshold_quantile).item()
         self.observations.clear()
         self.actions.clear()
+        self.score_history.clear()
         self.prediction = Prediction(0.0, False)
 
     @torch.inference_mode()
-    def scores(self, observations: Tensor, actions: Tensor, targets: Tensor) -> Tensor:
-        """Mean squared standardized prediction error across all eight readings."""
+    def _prediction_errors(self, observations: Tensor, actions: Tensor, targets: Tensor) -> Tensor:
         self.model.eval()
-        scores: list[Tensor] = []
+        errors: list[Tensor] = []
         for start in range(0, len(observations), self.config.batch_size):
             end = start + self.config.batch_size
             predicted = self.model(observations[start:end], actions[start:end])
-            scores.append((predicted - targets[start:end]).square().mean(dim=1))
-        return torch.cat(scores)
+            errors.append(predicted - targets[start:end])
+        return torch.cat(errors)
+
+    def scores(self, observations: Tensor, actions: Tensor, targets: Tensor) -> Tensor:
+        """Instantaneous MSE scaled by each channel's healthy prediction-error RMS."""
+        errors = self._prediction_errors(observations, actions, targets)
+        return (errors / self.error_scale).square().mean(dim=1)
+
+    def episode_scores(self, trajectory: Trajectory) -> Tensor:
+        """Match online scores, including warmup and causal averaging, for one episode."""
+        size = self.config.window_size
+        if len(trajectory[0]) <= size:
+            return torch.zeros(len(trajectory[0]))
+        scores = self.scores(*self.windows([trajectory]))
+        width = self.config.score_window
+        padded = torch.cat((torch.zeros(width - 1), scores))
+        averaged = padded.unfold(0, width, 1).mean(dim=1)
+        return torch.cat((torch.zeros(size), averaged))
 
     def reset(self, observation: Observation) -> Prediction:
         self.observations.clear()
         self.actions.clear()
+        self.score_history.clear()
         self.observations.append(torch.tensor(observation))
         self.prediction = Prediction(0.0, False)
         return self.prediction
@@ -170,7 +191,9 @@ class PredictorMonitor(Monitor):
             score = self.scores(
                 history.unsqueeze(0), actions.unsqueeze(0), standardized_target.unsqueeze(0)
             ).item()
-            self.prediction = Prediction(score, score > self.threshold)
+            self.score_history.append(score)
+            average = sum(self.score_history) / self.config.score_window
+            self.prediction = Prediction(average, average > self.threshold)
         self.observations.append(target)
         return self.prediction
 
@@ -181,6 +204,7 @@ class PredictorMonitor(Monitor):
             "state_dict": self.model.state_dict(),
             "mean": self.mean,
             "scale": self.scale,
+            "error_scale": self.error_scale,
             "threshold": self.threshold,
         }
         torch.save(checkpoint, path)
@@ -188,10 +212,13 @@ class PredictorMonitor(Monitor):
     @classmethod
     def load(cls, path: Path) -> "PredictorMonitor":
         checkpoint = cast(Checkpoint, torch.load(path, map_location="cpu", weights_only=True))
+        # Older checkpoints used unsmoothed observation-standardized MSE.
+        checkpoint["config"].setdefault("score_window", 1)
         monitor = cls(PredictorConfig(**checkpoint["config"]))
         monitor.model.load_state_dict(checkpoint["state_dict"])
         monitor.model.eval()
         monitor.mean = checkpoint["mean"]
         monitor.scale = checkpoint["scale"]
+        monitor.error_scale = checkpoint.get("error_scale", torch.ones(8))
         monitor.threshold = checkpoint["threshold"]
         return monitor

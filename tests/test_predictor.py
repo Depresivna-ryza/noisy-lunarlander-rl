@@ -18,9 +18,11 @@ from predictor import NextObservationPredictor, PredictorConfig, PredictorMonito
 from trajectories import Trajectory
 
 
-def fitted_monitor(window_size: int = 3) -> PredictorMonitor:
+def fitted_monitor(window_size: int = 3, score_window: int = 1) -> PredictorMonitor:
     monitor = PredictorMonitor(
-        PredictorConfig(window_size=window_size, hidden_size=8, batch_size=4)
+        PredictorConfig(
+            window_size=window_size, hidden_size=8, batch_size=4, score_window=score_window
+        )
     )
     monitor.mean = torch.zeros(8)
     monitor.scale = torch.ones(8)
@@ -85,8 +87,11 @@ def test_score_standardizes_all_eight_features_and_alarm_is_strict_and_not_latch
     assert monitor.step(0, contacts) == Prediction(4.0, True)
 
 
-def test_calibration_weights_episodes_equally_and_includes_short_episodes() -> None:
-    monitor = fitted_monitor()
+@pytest.mark.parametrize("score_window", [1, 4])
+def test_calibration_weights_episodes_equally_and_includes_short_episodes(
+    score_window: int,
+) -> None:
+    monitor = fitted_monitor(score_window=score_window)
     episodes: list[Trajectory] = [
         (torch.ones(4, 8), torch.zeros(3, dtype=torch.long)),
         (torch.full((20, 8), 2.0), torch.zeros(19, dtype=torch.long)),
@@ -95,7 +100,9 @@ def test_calibration_weights_episodes_equally_and_includes_short_episodes() -> N
     monitor.reset(np.ones(8, dtype=np.float32))
     with patch.object(predictor, "healthy_episodes", return_value=episodes):
         monitor.calibrate(cast(Agent, Mock()))
-    expected = torch.quantile(torch.tensor([1.0, 4.0, 0.0]), monitor.config.threshold_quantile)
+    expected = torch.quantile(
+        torch.tensor([1.0 / score_window, 4.0, 0.0]), monitor.config.threshold_quantile
+    )
     assert monitor.threshold == expected.item()
     assert not monitor.observations and not monitor.actions
     assert monitor.prediction == Prediction(0.0, False)
@@ -109,7 +116,7 @@ def test_training_is_reproducible_uses_healthy_split_and_roundtrips_checkpoint(
     sensors[:, 7] = 0  # A constant contact channel must not divide by zero.
     training: list[Trajectory] = [(sensors, torch.arange(11) % 4)]
     calibration: list[Trajectory] = [(sensors + 0.5, torch.arange(11) % 4)]
-    config = PredictorConfig(window_size=3, hidden_size=8, epochs=2, batch_size=4)
+    config = PredictorConfig(window_size=3, hidden_size=8, epochs=2, batch_size=4, score_window=1)
     agent = cast(Agent, Mock())
     torch.manual_seed(config.model_seed)  # pyright: ignore[reportUnknownMemberType]
     monitor = PredictorMonitor(config)
@@ -126,6 +133,10 @@ def test_training_is_reproducible_uses_healthy_split_and_roundtrips_checkpoint(
     )
     torch.testing.assert_close(monitor.mean, sensors.mean(dim=0))
     assert monitor.scale[7].item() == pytest.approx(1e-8)
+    with torch.inference_mode():
+        x, a, y = monitor.windows(training)
+        expected_scale = (monitor.model(x, a) - y).square().mean(dim=0).sqrt().clamp_min(1e-8)
+    torch.testing.assert_close(monitor.error_scale, expected_scale)
     assert any(
         not torch.equal(initial[name], value) for name, value in monitor.model.state_dict().items()
     )
@@ -142,6 +153,7 @@ def test_training_is_reproducible_uses_healthy_split_and_roundtrips_checkpoint(
     monitor.save(path)
     loaded = PredictorMonitor.load(path)
     assert loaded.config == config and loaded.threshold == monitor.threshold
+    torch.testing.assert_close(loaded.error_scale, monitor.error_scale)
     assert not loaded.observations and not loaded.actions
     torch.testing.assert_close(scores, loaded.scores(*loaded.windows(calibration)), rtol=0, atol=0)
     protocol: Monitor = loaded
@@ -175,6 +187,7 @@ def test_training_entry_point_records_predictor_settings_and_evaluation_loads_it
     assert settings["monitor"] == "PredictorMonitor"
     assert settings["features"] == "observation[:]"
     assert settings["window_size"] == 16
+    assert settings["score_window"] == 32
     assert settings["threshold"] == 1.25
     fitted_monitor().save(path)
     with (
@@ -185,3 +198,45 @@ def test_training_entry_point_records_predictor_settings_and_evaluation_loads_it
         evaluate_monitor.evaluate_saved(tmp_path / "agent.zip")
     load.assert_called_once_with(path)
     assert evaluate.call_args.args[0] is load.return_value
+
+
+def test_score_normalizes_each_channels_healthy_prediction_error() -> None:
+    monitor = fitted_monitor(1)
+    monitor.error_scale = torch.tensor([1, 2, 4, 8, 16, 32, 64, 128], dtype=torch.float32)
+    observations = torch.zeros(2, 1, 8)
+    actions = torch.zeros(2, 1, 4)
+    targets = torch.stack((monitor.error_scale, monitor.error_scale * 2))
+    torch.testing.assert_close(
+        monitor.scores(observations, actions, targets), torch.tensor([1.0, 4.0])
+    )
+
+
+def test_episode_scores_match_online_smoothing_and_reset_clears_all_history() -> None:
+    monitor = fitted_monitor(2, score_window=4)
+    sensors = torch.arange(7, dtype=torch.float32).unsqueeze(1).expand(-1, 8)
+    actions = torch.zeros(6, dtype=torch.long)
+    expected = torch.tensor([0.0, 0.0, 1.0, 3.25, 7.25, 13.5, 21.5])
+    torch.testing.assert_close(monitor.episode_scores((sensors, actions)), expected)
+    for _ in range(2):
+        assert monitor.reset(sensors[0].numpy()) == Prediction(0.0, False)
+        for step in range(1, 7):
+            result = monitor.step(0, sensors[step].numpy())
+            assert result.score == pytest.approx(expected[step].item())
+            assert result.alarm == (expected[step].item() > monitor.threshold)
+    torch.testing.assert_close(monitor.episode_scores((sensors[:2], actions[:1])), torch.zeros(2))
+
+
+def test_legacy_checkpoint_keeps_original_score_and_threshold(tmp_path: Path) -> None:
+    monitor = fitted_monitor(1)
+    path = tmp_path / "legacy.pt"
+    monitor.save(path)
+    checkpoint = torch.load(path, weights_only=True)
+    del checkpoint["error_scale"]
+    del checkpoint["config"]["score_window"]
+    torch.save(checkpoint, path)
+    loaded = PredictorMonitor.load(path)
+    assert loaded.config.score_window == 1
+    assert loaded.threshold == monitor.threshold
+    observation = np.full(8, 2, dtype=np.float32)
+    loaded.reset(observation)
+    assert loaded.step(0, observation) == Prediction(4.0, True)

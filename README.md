@@ -57,9 +57,13 @@ latest monitor in that agent's folder, or the checkpoint specified by `MONITOR`.
 takes 16 past observations, including both leg-contact flags, and 16 one-hot actions.
 The last action leads to the target observation, which never enters its own prediction
 input. The output is all eight next-observation readings. Training minimizes standardized
-MSE; the alarm score is the mean squared standardized prediction error across all eight
-features. Normalization is fitted on healthy training data, with a minimum scale of 1e-8
-for constant features. The initial observation and first 15 action steps have score zero;
+MSE. Each channel's prediction error is divided by its healthy training error RMS before
+computing the mean squared error across all eight features. This keeps hard-to-predict
+channels from dominating the score. The alarm score is a causal average over the latest
+32 prediction errors (`score_window`), so brief healthy spikes have less influence on the
+threshold than sustained errors. Missing scores at episode start count as zero.
+Observation normalization and error scales use healthy training data, with a minimum
+scale of 1e-8 for constant features. The initial observation and first 15 action steps have score zero;
 the first prediction is scored after action 16. History resets each episode. Received
 observations always enter subsequent history, even after an alarm. Sustained faults may
 become predictable and stop raising alarms; detection performance requires evaluation.
@@ -85,6 +89,8 @@ Monitor checkpoints, settings, evaluation CSVs, and plots stay under `runs/`. Pr
 and VAE checkpoints use `monitor.pt` (predictor checkpoints identify their monitor type);
 Mahalanobis uses `monitor.npz`. Existing checkpoints retain their saved thresholds;
 retrain or call `monitor.calibrate(agent)` and save to apply the new calibration.
+Older predictor checkpoints retain their original unaveraged, observation-standardized
+score. Retrain to fit healthy error scales and enable the new scoring defaults.
 Evaluation accepts all three monitors, including older VAE checkpoints, and reports
 healthy alarms and post-onset detection delays for noise and each frozen sensor.
 
