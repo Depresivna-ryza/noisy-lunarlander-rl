@@ -47,5 +47,7 @@ def watch_fault(sensor_fault : SensorFault, path: Path | None = MODEL) -> None:
 if __name__ == "__main__":
     # watch()
     watch_fault(
-        SensorFault(make_lander(render_mode="human"), "failure", onset_range=(100, 100), sensor=2)
+        # SensorFault(make_lander(render_mode="human"), "failure", onset_range=(100, 100), sensor=2)
+        SensorFault(make_lander(), "noise", onset_range=(0,400), growth_rate=0.001)
     )
+    
