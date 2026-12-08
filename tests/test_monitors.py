@@ -46,7 +46,9 @@ def test_training_separates_fit_and_calibration_and_regularizes_covariance() -> 
     calibration[:, 5] = 2.0
     agent = cast(Agent, Mock())
     with patch.object(
-        mahalanobis, "healthy_observations", side_effect=[training, calibration]
+        mahalanobis,
+        "healthy_episodes",
+        side_effect=[[training], [calibration[:1], calibration[1:]]],
     ) as collect:
         monitor = MahalanobisMonitor()
         monitor.train(agent)
@@ -68,7 +70,10 @@ def test_training_separates_fit_and_calibration_and_regularizes_covariance() -> 
         atol=1e-12,
     )
     assert monitor.threshold == pytest.approx(
-        np.quantile(monitor.scores(calibration), mahalanobis.THRESHOLD_QUANTILE)
+        np.quantile(
+            [monitor.scores(calibration[:1]).max(), monitor.scores(calibration[1:]).max()],
+            mahalanobis.THRESHOLD_QUANTILE,
+        )
     )
 
 

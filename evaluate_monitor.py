@@ -20,6 +20,7 @@ from agent import Agent, choose_action, load_agent, model_path
 from faults import SENSORS, SensorFault, make_lander
 from mahalanobis import MahalanobisMonitor
 from monitor import Monitor
+from vae import VAEMonitor
 
 MODEL: Path | None = None
 MONITOR: Path | None = None
@@ -190,7 +191,7 @@ def score_figure(traces: list[Trace], episodes: list[Episode], threshold: float)
         if index == 0:
             ax.legend(fontsize=8)  # pyright: ignore[reportUnknownMemberType]
     figure.suptitle(  # pyright: ignore[reportUnknownMemberType]
-        f"{episodes[0].condition}: observation-only monitor scores\n"
+        f"{episodes[0].condition}: sensor monitor scores\n"
         "Faults reset each episode; a score above the threshold raises an alarm."
     )
     return figure
@@ -311,8 +312,15 @@ def evaluate_saved(path: Path | None = MODEL, monitor_path: Path | None = MONITO
     torch.set_num_threads(1)
     path = model_path(path)
     if monitor_path is None:
-        monitor_path = sorted(path.parent.glob("monitor-*/monitor.npz"))[-1]
-    monitor = MahalanobisMonitor.load(monitor_path)
+        candidates = sorted(
+            [*path.parent.glob("monitor-*/monitor.npz"), *path.parent.glob("monitor-*/monitor.pt")]
+        )
+        monitor_path = candidates[-1]
+    monitor = (
+        VAEMonitor.load(monitor_path)
+        if monitor_path.suffix == ".pt"
+        else MahalanobisMonitor.load(monitor_path)
+    )
     folder = monitor_path.parent / f"evaluation-{datetime.now():%Y%m%d-%H%M%S-%f}"
     return evaluate(monitor, load_agent(path), folder)
 

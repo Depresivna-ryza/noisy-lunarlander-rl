@@ -111,7 +111,7 @@ def evaluate(path: Path | None = MODEL) -> Path:
     for rate in GROWTH_RATES:
         rows += rollout(
             agent,
-            SensorFault(make_lander(), "noise",  onset_range=(0,400), growth_rate=rate),
+            SensorFault(make_lander(), "noise", onset_range=(0, 400), growth_rate=rate),
             "noise_growth",
             f"growth_{rate}",
             EPISODES,
@@ -119,7 +119,7 @@ def evaluate(path: Path | None = MODEL) -> Path:
     for sigma in NOISE_LEVELS:
         rows += rollout(
             agent,
-            SensorFault(make_lander(), "noise",  onset_range=(0,400), fixed_sigma=sigma),
+            SensorFault(make_lander(), "noise", onset_range=(0, 400), fixed_sigma=sigma),
             "noise_fixed",
             f"sigma_{sigma}",
             EPISODES,
@@ -127,7 +127,7 @@ def evaluate(path: Path | None = MODEL) -> Path:
     for sensor, name in enumerate(SENSORS):
         rows += rollout(
             agent,
-            SensorFault(make_lander(), "failure",  onset_range=(0,400), sensor=sensor),
+            SensorFault(make_lander(), "failure", onset_range=(0, 400), sensor=sensor),
             "failure_sensor",
             name,
             EPISODES,

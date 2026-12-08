@@ -11,31 +11,32 @@ from faults import Observation, make_lander
 from monitor import Monitor, Prediction
 
 TRAIN_EPISODES = 100
-CALIBRATION_EPISODES = 30
+CALIBRATION_EPISODES = 200
 TRAIN_SEED = 10_000
 CALIBRATION_SEED = 20_000
-THRESHOLD_QUANTILE = 0.995
+THRESHOLD_QUANTILE = 0.95  # Quantile of healthy episode maxima; targets 5% episode alarms.
 COVARIANCE_REGULARIZATION = 1e-3  # Ridge in standardized sensor units.
 
 type Matrix = NDArray[np.float64]
 
 
-def healthy_observations(agent: Agent, episodes: int, seed: int) -> Matrix:
-    observations: list[Observation] = []
+def healthy_episodes(agent: Agent, episodes: int, seed: int) -> list[Matrix]:
+    trajectories: list[Matrix] = []
     env = make_lander()
     try:
         for episode in range(episodes):
             observation, _ = env.reset(seed=seed + episode)
-            observations.append(observation[:6].copy())
+            observations = [observation[:6].copy()]
             done = False
             while not done:
                 action = choose_action(agent, observation)
                 observation, _, terminated, truncated, _ = env.step(action)
                 observations.append(observation[:6].copy())
                 done = terminated or truncated
+            trajectories.append(np.asarray(observations, dtype=np.float64))
     finally:
         env.close()
-    return np.asarray(observations, dtype=np.float64)
+    return trajectories
 
 
 class MahalanobisMonitor(Monitor):
@@ -52,7 +53,7 @@ class MahalanobisMonitor(Monitor):
     prediction: Prediction
 
     def train(self, agent: Agent) -> None:
-        training = healthy_observations(agent, TRAIN_EPISODES, TRAIN_SEED)
+        training = np.concatenate(healthy_episodes(agent, TRAIN_EPISODES, TRAIN_SEED))
         self.mean = training.mean(axis=0)
         self.scale = np.maximum(training.std(axis=0), 1e-8)
         standardized = (training - self.mean) / self.scale
@@ -60,8 +61,13 @@ class MahalanobisMonitor(Monitor):
         self.precision = np.linalg.solve(
             covariance + COVARIANCE_REGULARIZATION * np.eye(6), np.eye(6)
         )
-        calibration = healthy_observations(agent, CALIBRATION_EPISODES, CALIBRATION_SEED)
-        self.threshold = float(np.quantile(self.scores(calibration), THRESHOLD_QUANTILE))
+        self.calibrate(agent)
+
+    def calibrate(self, agent: Agent) -> None:
+        """Set the threshold from one maximum score per healthy episode."""
+        calibration = healthy_episodes(agent, CALIBRATION_EPISODES, CALIBRATION_SEED)
+        maxima = [float(self.scores(episode).max()) for episode in calibration]
+        self.threshold = float(np.quantile(maxima, THRESHOLD_QUANTILE))
         self.prediction = Prediction(0.0, False)
 
     def scores(self, observations: Matrix) -> Matrix:

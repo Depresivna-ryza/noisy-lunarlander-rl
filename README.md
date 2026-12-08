@@ -37,6 +37,41 @@ Visual training uses one environment and changes PPO's rollout batch size compar
 the default 16 environments. Set `VISUALIZE = None` for fast training without a window.
 GPU training works in either mode.
 
+## Runtime monitors
+
+After saving an agent, run these separately:
+
+```bash
+uv run python train_monitor.py
+uv run python evaluate_monitor.py
+```
+
+`train_monitor.py` selects `"vae"` by default. Set `MONITOR_TYPE` to `"mahalanobis"`
+to train the Gaussian baseline. Both use only healthy episodes from the saved agent.
+`MODEL` selects an agent; `None` uses the latest training folder. Evaluation loads the
+latest monitor in that agent's folder, or the checkpoint specified by `MONITOR`.
+
+`vae.py` contains the complete VAE monitor, including collection, fitting, calibration,
+and checkpoint persistence. Change `VAE_CONFIG` in `train_monitor.py` to configure it.
+The conditional VAE reconstructs windows of 16 observations of the six continuous sensors,
+conditioned on the 15 connecting one-hot actions. Leg contacts are excluded. Its score is
+the newest observation's standardized reconstruction MSE, using the latent posterior mean
+for deterministic inference. The first 15 observations after reset have score zero and
+cannot raise an alarm. History never crosses episode boundaries.
+
+Normalization and network weights use 100 healthy training episodes. A separate 200 healthy
+episodes set the threshold at the 95th percentile of episode maximum scores. Each episode
+contributes one maximum regardless of its length. This targets a 5% healthy episode alarm
+rate; the rate on unseen episodes is an estimate, not a guarantee. VAE calibration episodes
+shorter than a complete window contribute a maximum of zero because they cannot alarm.
+Alarms use strict `score > threshold` without latching. Temporal context may help detect frozen sensors;
+detection quality must be measured rather than assumed.
+
+Monitor checkpoints, settings, evaluation CSVs, and plots stay under `runs/`. VAE checkpoints
+use `monitor.pt`; Mahalanobis uses `monitor.npz`. Existing checkpoints retain their saved
+thresholds; retrain or call `monitor.calibrate(agent)` and save to apply the new calibration.
+Evaluation accepts either format and reports healthy alarms and post-onset detection delays for noise and each frozen sensor.
+
 ## Weights & Biases
 
 Training logs PPO metrics (episode returns, losses, and throughput) to W&B, records the
