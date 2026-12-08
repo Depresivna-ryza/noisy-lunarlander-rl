@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 import matplotlib
 import torch
@@ -20,6 +20,7 @@ from agent import Agent, choose_action, load_agent, model_path
 from faults import SENSORS, SensorFault, make_lander
 from mahalanobis import MahalanobisMonitor
 from monitor import Monitor
+from predictor import PredictorMonitor
 from vae import VAEMonitor
 
 MODEL: Path | None = None
@@ -316,12 +317,21 @@ def evaluate_saved(path: Path | None = MODEL, monitor_path: Path | None = MONITO
             [*path.parent.glob("monitor-*/monitor.npz"), *path.parent.glob("monitor-*/monitor.pt")]
         )
         monitor_path = candidates[-1]
-    monitor = (
-        VAEMonitor.load(monitor_path)
-        if monitor_path.suffix == ".pt"
-        else MahalanobisMonitor.load(monitor_path)
-    )
+    monitor: Monitor
+    if monitor_path.suffix == ".npz":
+        monitor = MahalanobisMonitor.load(monitor_path)
+    else:
+        checkpoint = cast(
+            dict[str, object], torch.load(monitor_path, map_location="cpu", weights_only=True)
+        )
+        monitor = (
+            PredictorMonitor.load(monitor_path)
+            if checkpoint.get("monitor") == "predictor"
+            else VAEMonitor.load(monitor_path)
+        )
     folder = monitor_path.parent / f"evaluation-{datetime.now():%Y%m%d-%H%M%S-%f}"
+
+    # monitor.threshold *= 0.5
     return evaluate(monitor, load_agent(path), folder)
 
 
