@@ -37,6 +37,16 @@ Visual training uses one environment and changes PPO's rollout batch size compar
 the default 16 environments. Set `VISUALIZE = None` for fast training without a window.
 GPU training works in either mode.
 
+## Project notebook
+
+[showcase.ipynb](showcase.ipynb) follows the seven assignment tasks, runs the existing
+workflows, and displays their plots. Training has separate cells you can skip to use
+saved runs. Launch it from the repository root:
+
+```bash
+uv run --group notebook jupyter lab showcase.ipynb
+```
+
 ## Runtime monitors
 
 After saving an agent, run these separately:
@@ -312,7 +322,8 @@ for production code and tests, with `.venv` and Python 3.12 configured in `pypro
 Localized type-check suppressions accommodate incomplete third-party method annotations;
 project type checks remain strict. No hooks or CI are required to run these checks.
 
-All packages, including development tools, are in the single `project.dependencies` list.
+Runtime packages and development tools are in `project.dependencies`; JupyterLab is
+in the optional `notebook` dependency group.
 `.python-version` is optional, but kept so uv selects Python 3.12 consistently; the
 `requires-python` field only specifies a minimum version. Editor-specific configuration
 folders are unnecessary and are not included.
