@@ -46,14 +46,36 @@ uv run python train_monitor.py
 uv run python evaluate_monitor.py
 ```
 
-`train_monitor.py` selects `"predictor"` by default. Set `MONITOR_TYPE` to `"vae"`
-or `"mahalanobis"` to train the reconstruction or Gaussian baseline. All three train
-using only healthy episodes from the saved agent.
-`MODEL` selects an agent; `None` uses the latest training folder. Evaluation loads the
-latest monitor in that agent's folder, or the checkpoint specified by `MONITOR`.
+`train_monitor.py` uses `MONITOR = PredictorMonitor()` by default. Replace it with
+`MahalanobisMonitor()`, `HistoryMahalanobisMonitor(window=2)`,
+`DeltaMahalanobisMonitor(window=15)`, `LayerMahalanobisMonitor(site="pi_vf")`, or
+`VAEMonitor()`, importing the class from its module. All six train using only healthy
+episodes from the saved agent. Pass a configuration to the neural monitor's constructor,
+for example `PredictorMonitor(PredictorConfig(score_window=16))`.
 
-`predictor.py` contains a deterministic next-observation predictor. Configure it through
-`PREDICTOR_CONFIG` in `train_monitor.py`. A two-layer MLP (128 ReLU units per layer)
+`MODEL` selects an agent; `None` uses the latest training folder. Monitor runs are saved
+under `runs/<agent-timestamp>/<monitor-name>/<monitor-timestamp>/`, containing
+`settings.json` and a checkpoint. Evaluation loads the latest monitor across all types
+under that agent, or the run folder specified by `MONITOR`. The Python functions also
+accept these selections directly:
+
+```python
+from pathlib import Path
+from evaluate_monitor import evaluate_saved
+from history_mahalanobis import HistoryMahalanobisMonitor
+from train_monitor import train
+
+agent = Path("runs/<agent-timestamp>/agent.zip")
+folder = train(agent, HistoryMahalanobisMonitor(window=5))
+evaluate_saved(agent, folder)
+```
+
+`Monitor.load(folder, agent)` reads the monitor name from `settings.json` and instantiates
+the correct implementation. Each monitor owns its checkpoint format and training settings;
+the scripts do not inspect file extensions. The layer monitor uses the supplied agent's
+network to score observations. Old monitor formats are unsupported; retrain them.
+
+`predictor.py` contains a deterministic next-observation predictor. A two-layer MLP (128 ReLU units per layer)
 takes 16 past observations, including both leg-contact flags, and 16 one-hot actions.
 The last action leads to the target observation, which never enters its own prediction
 input. The output is all eight next-observation readings. Training minimizes standardized
@@ -69,7 +91,7 @@ observations always enter subsequent history, even after an alarm. Sustained fau
 become predictable and stop raising alarms; detection performance requires evaluation.
 
 `vae.py` contains the complete VAE monitor, including collection, fitting, calibration,
-and checkpoint persistence. Change `VAE_CONFIG` in `train_monitor.py` to configure it.
+and checkpoint persistence. Configure it with `VAEMonitor(VAEConfig(...))`.
 The conditional VAE reconstructs windows of 16 observations of the six continuous sensors,
 conditioned on the 15 connecting one-hot actions. Leg contacts are excluded. Its score is
 the newest observation's standardized reconstruction MSE, using the latent posterior mean
@@ -85,20 +107,17 @@ of zero because they cannot alarm.
 Alarms use strict `score > threshold` without latching. Temporal context may help detect frozen sensors;
 detection quality must be measured rather than assumed.
 
-Monitor checkpoints, settings, evaluation CSVs, and plots stay under `runs/`. Predictor
-and VAE checkpoints use `monitor.pt` (predictor checkpoints identify their monitor type);
-Mahalanobis uses `monitor.npz`. Existing checkpoints retain their saved thresholds;
-retrain or call `monitor.calibrate(agent)` and save to apply the new calibration.
-Older predictor checkpoints retain their original unaveraged, observation-standardized
-score. Retrain to fit healthy error scales and enable the new scoring defaults.
-Evaluation accepts all three monitors, including older VAE checkpoints, and reports
-healthy alarms and post-onset detection delays for noise and each frozen sensor.
+Monitor checkpoints, settings, evaluation CSVs, and plots stay under `runs/`.
+Predictor and VAE checkpoints use `monitor.pt`; the four Mahalanobis monitors use
+`monitor.npz`. Evaluation reports healthy alarms and post-onset detection delays for
+noise and each frozen sensor, saving results in an `evaluation-*/` folder inside the
+monitor run.
 
 ## Sensor identification
 
 Run `uv run python evaluate_sensor_identification.py` to test which frozen sensor the
 predictor identifies when it raises an alarm. The script selects the latest predictor
-checkpoint for `MODEL`, or the explicit `MONITOR` path. Defaults are 20 complete episodes
+run for `MODEL`, or the explicit `MONITOR` run folder. Defaults are 20 complete episodes
 per sensor, paired seeds starting at 50000, and fault onset at step 100.
 
 The agent and monitor run normally until each episode terminates or truncates. At the
@@ -159,10 +178,10 @@ Edit constants at the top of each script; there is no command-line argument pars
 | `watch.py` | Watch a saved agent in a window |
 | `tests/test_faults.py` | Focused checks for timing, episode resets, seeding, and observations |
 
-Functions and concrete types keep the flow explicit. The only custom production class with
-behavior is the fault wrapper. Algorithm-specific creation/loading lives in `agent.py`;
-when swapping algorithms, update that file and the PPO settings recorded in `train.py`.
-There is no agent framework or plugin registry. Errors propagate normally.
+Functions and concrete types keep the flow explicit. Monitor behavior and persistence live
+in each implementation, with a shared name-to-class lookup in `monitor.py`. Algorithm-specific
+creation/loading lives in `agent.py`; when swapping algorithms, update that file and the PPO
+settings recorded in `train.py`. Errors propagate normally.
 
 Training saves `runs/<timestamp>/agent.zip`, `settings.json`, `progress.csv`, and per-environment
 episode logs. Evaluation saves a timestamped subfolder alongside its chosen agent, containing

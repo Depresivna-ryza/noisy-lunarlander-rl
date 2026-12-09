@@ -46,6 +46,8 @@ class MahalanobisMonitor(Monitor):
     Scores are Mahalanobis distances, not squared distances or probabilities.
     """
 
+    name = "mahalanobis"
+
     mean: Matrix
     scale: Matrix
     precision: Matrix
@@ -83,7 +85,22 @@ class MahalanobisMonitor(Monitor):
     def step(self, action: int, observation: Observation) -> Prediction:
         return self.reset(observation)
 
-    def save(self, path: Path) -> None:
+    @property
+    def settings(self) -> dict[str, object]:
+        return {
+            "features": "observation[:6]",
+            "calibration_unit": "healthy_episode_maximum",
+            "train_episodes": TRAIN_EPISODES,
+            "calibration_episodes": CALIBRATION_EPISODES,
+            "train_seed": TRAIN_SEED,
+            "calibration_seed": CALIBRATION_SEED,
+            "threshold_quantile": THRESHOLD_QUANTILE,
+            "covariance_regularization": COVARIANCE_REGULARIZATION,
+            "score": "Mahalanobis distance (square root of quadratic form)",
+        }
+
+    def _save(self, folder: Path) -> None:
+        path = folder / "monitor.npz"
         np.savez(
             path,
             mean=self.mean,
@@ -93,7 +110,8 @@ class MahalanobisMonitor(Monitor):
         )
 
     @classmethod
-    def load(cls, path: Path) -> "MahalanobisMonitor":
+    def _load(cls, folder: Path, agent: Agent | None = None) -> "MahalanobisMonitor":
+        path = folder / "monitor.npz"
         monitor = cls()
         with np.load(path, allow_pickle=False) as data:
             monitor.mean = cast(Matrix, data["mean"])

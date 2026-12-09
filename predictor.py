@@ -48,7 +48,6 @@ class NextObservationPredictor(nn.Module):
 
 
 class Checkpoint(TypedDict):
-    monitor: str
     config: dict[str, Any]
     state_dict: dict[str, Tensor]
     mean: Tensor
@@ -65,6 +64,8 @@ class PredictorMonitor(Monitor):
     score_window errors, with zeros before the first prediction. Received observations
     always enter history, including after alarms; predictions never replace readings.
     """
+
+    name = "predictor"
 
     mean: Tensor
     scale: Tensor
@@ -201,9 +202,18 @@ class PredictorMonitor(Monitor):
         self.observations.append(target)
         return self.prediction
 
-    def save(self, path: Path) -> None:
+    @property
+    def settings(self) -> dict[str, object]:
+        return {
+            **asdict(self.config),
+            "features": "observation[:]",
+            "calibration_unit": "healthy_episode_maximum",
+            "score": "Causal rolling mean of healthy-error-normalized next-observation MSE",
+        }
+
+    def _save(self, folder: Path) -> None:
+        path = folder / "monitor.pt"
         checkpoint: Checkpoint = {
-            "monitor": "predictor",
             "config": asdict(self.config),
             "state_dict": self.model.state_dict(),
             "mean": self.mean,
@@ -214,15 +224,14 @@ class PredictorMonitor(Monitor):
         torch.save(checkpoint, path)
 
     @classmethod
-    def load(cls, path: Path) -> "PredictorMonitor":
+    def _load(cls, folder: Path, agent: Agent | None = None) -> "PredictorMonitor":
+        path = folder / "monitor.pt"
         checkpoint = cast(Checkpoint, torch.load(path, map_location="cpu", weights_only=True))
-        # Older checkpoints used unsmoothed observation-standardized MSE.
-        checkpoint["config"].setdefault("score_window", 1)
         monitor = cls(PredictorConfig(**checkpoint["config"]))
         monitor.model.load_state_dict(checkpoint["state_dict"])
         monitor.model.eval()
         monitor.mean = checkpoint["mean"]
         monitor.scale = checkpoint["scale"]
-        monitor.error_scale = checkpoint.get("error_scale", torch.ones(8))
+        monitor.error_scale = checkpoint["error_scale"]
         monitor.threshold = checkpoint["threshold"]
         return monitor

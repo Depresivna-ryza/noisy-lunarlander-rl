@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from multiprocessing import get_context
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal
 
 import matplotlib
 import torch
@@ -21,10 +21,7 @@ from matplotlib.figure import Figure
 
 from agent import Agent, choose_action, load_agent, model_path
 from faults import SENSORS, Fault, SensorFault, make_lander
-from mahalanobis import MahalanobisMonitor
-from monitor import Monitor
-from predictor import PredictorMonitor
-from vae import VAEMonitor
+from monitor import Monitor, latest_monitor
 
 MODEL: Path | None = None
 MONITOR: Path | None = None
@@ -346,27 +343,11 @@ def evaluate(monitor: Monitor, agent: Agent, folder: Path) -> Path:
 def evaluate_saved(path: Path | None = MODEL, monitor_path: Path | None = MONITOR) -> Path:
     torch.set_num_threads(1)
     path = model_path(path)
-    if monitor_path is None:
-        candidates = sorted(
-            [*path.parent.glob("monitor-*/monitor.npz"), *path.parent.glob("monitor-*/monitor.pt")]
-        )
-        monitor_path = candidates[-1]
-    monitor: Monitor
-    if monitor_path.suffix == ".npz":
-        monitor = MahalanobisMonitor.load(monitor_path)
-    else:
-        checkpoint = cast(
-            dict[str, object], torch.load(monitor_path, map_location="cpu", weights_only=True)
-        )
-        monitor = (
-            PredictorMonitor.load(monitor_path)
-            if checkpoint.get("monitor") == "predictor"
-            else VAEMonitor.load(monitor_path)
-        )
-    folder = monitor_path.parent / f"evaluation-{datetime.now():%Y%m%d-%H%M%S-%f}"
-
-    # monitor.threshold *= 0.5
-    return evaluate(monitor, load_agent(path), folder)
+    monitor_path = monitor_path or latest_monitor(path.parent)
+    agent = load_agent(path)
+    monitor = Monitor.load(monitor_path, agent)
+    folder = monitor_path / f"evaluation-{datetime.now():%Y%m%d-%H%M%S-%f}"
+    return evaluate(monitor, agent, folder)
 
 
 if __name__ == "__main__":

@@ -60,7 +60,7 @@ def healthy_observations(agent: Agent, episodes: int, seed: int) -> Matrix:
 
 def site_tensor(agent: Agent | None, site: str, observations: Matrix) -> torch.Tensor:
     if agent is None:
-        raise RuntimeError("Layer monitor has no agent; call train() or attach one after load().")
+        raise RuntimeError("Layer monitor has no agent; pass an agent to Monitor.load().")
     policy = agent.policy
     with torch.no_grad():
         tensor = torch.as_tensor(observations, dtype=torch.float32, device=policy.device)
@@ -95,12 +95,14 @@ def mahalanobis(features: Matrix, mean: Matrix, scale: Matrix, precision: Matrix
 
 
 class LayerMahalanobisMonitor(Monitor):
-    """Call train() or load() before inference, then attach the agent to score.
+    """Call train() or Monitor.load(folder, agent) before inference.
 
     The .npz stores the Gaussian but not the network weights, so a loaded monitor
-    needs the PPO agent it will be scored with: assign monitor.agent after load().
+    uses the PPO agent passed to the shared loader.
     Actions are deliberately unused; scores have no temporal memory.
     """
+
+    name = "layer-mahalanobis"
 
     mean: Matrix
     scale: Matrix
@@ -143,7 +145,23 @@ class LayerMahalanobisMonitor(Monitor):
     def step(self, action: int, observation: Observation) -> Prediction:
         return self.reset(observation)
 
-    def save(self, path: Path) -> None:
+    @property
+    def settings(self) -> dict[str, object]:
+        return {
+            "site": self.site,
+            "features": SITE_DESCRIPTIONS[self.site],
+            "calibration_unit": "healthy_observation",
+            "train_episodes": TRAIN_EPISODES,
+            "calibration_episodes": CALIBRATION_EPISODES,
+            "train_seed": TRAIN_SEED,
+            "calibration_seed": CALIBRATION_SEED,
+            "threshold_quantile": THRESHOLD_QUANTILE,
+            "covariance_regularization": COVARIANCE_REGULARIZATION,
+            "score": "Mahalanobis distance (square root of quadratic form)",
+        }
+
+    def _save(self, folder: Path) -> None:
+        path = folder / "monitor.npz"
         np.savez(
             path,
             mean=self.mean,
@@ -154,17 +172,18 @@ class LayerMahalanobisMonitor(Monitor):
         )
 
     @classmethod
-    def load(cls, path: Path) -> "LayerMahalanobisMonitor":
+    def _load(cls, folder: Path, agent: Agent | None = None) -> "LayerMahalanobisMonitor":
+        path = folder / "monitor.npz"
         monitor = cls()
         with np.load(path, allow_pickle=False) as data:
             monitor.mean = cast(Matrix, data["mean"])
             monitor.scale = cast(Matrix, data["scale"])
             monitor.precision = cast(Matrix, data["precision"])
             monitor.threshold = float(data["threshold"])
-            site = str(data["site"].item()) if "site" in data.files else ""
+            site = str(data["site"].item())
             if site not in SITES:
                 raise ValueError(f"Saved monitor site {site!r} is retired; retrain it.")
             monitor.site = site
         monitor.prediction = Prediction(0.0, False)
-        monitor.agent = None
+        monitor.agent = agent
         return monitor

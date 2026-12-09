@@ -129,16 +129,16 @@ def test_pink_noise_is_correlated_deterministic_and_preserves_contacts() -> None
         fixed_sigma=0.5,
         pink_noise=True,
     )
-    left.reset()
+    left_observation, _ = left.reset()
     right.reset()
 
-    left_samples = []
-    right_samples = []
+    left_samples: list[float] = []
+    right_samples: list[float] = []
     for _ in range(20):
         left_observation, *_ = left.step(0)
         right_observation, *_ = right.step(0)
-        left_samples.append(left_observation[0])
-        right_samples.append(right_observation[0])
+        left_samples.append(float(left_observation[0]))
+        right_samples.append(float(right_observation[0]))
 
     np.testing.assert_array_equal(left_observation[6:], [0, 1])
     np.testing.assert_allclose(left_samples, right_samples)

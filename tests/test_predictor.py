@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 import torch
 
-import evaluate_monitor
 import predictor
 import train_monitor
 from agent import Agent
@@ -149,9 +148,10 @@ def test_training_is_reproducible_uses_healthy_split_and_roundtrips_checkpoint(
     torch.testing.assert_close(
         scores, repeated.scores(*repeated.windows(calibration)), rtol=0, atol=0
     )
-    path = tmp_path / "monitor.pt"
+    path = tmp_path / "monitor"
     monitor.save(path)
-    loaded = PredictorMonitor.load(path)
+    loaded = Monitor.load(path)
+    assert isinstance(loaded, PredictorMonitor)
     assert loaded.config == config and loaded.threshold == monitor.threshold
     torch.testing.assert_close(loaded.error_scale, monitor.error_scale)
     assert not loaded.observations and not loaded.actions
@@ -173,31 +173,21 @@ def test_network_uses_actions_and_is_deterministic() -> None:
     assert not torch.equal(first, model(observations, actions + 1))
 
 
-def test_training_entry_point_records_predictor_settings_and_evaluation_loads_it(
-    tmp_path: Path,
-) -> None:
+def test_training_entry_point_records_predictor_settings(tmp_path: Path) -> None:
+    monitor = fitted_monitor()
     with (
         patch.object(train_monitor, "load_agent"),
-        patch.object(PredictorMonitor, "train"),
-        patch.object(PredictorMonitor, "save"),
-        patch.object(PredictorMonitor, "threshold", 1.25, create=True),
+        patch.object(PredictorMonitor, "train") as train,
     ):
-        path = train_monitor.train(tmp_path / "agent.zip", "predictor")
-    settings = json.loads((path.parent / "settings.json").read_text())
-    assert settings["monitor"] == "PredictorMonitor"
+        folder = train_monitor.train(tmp_path / "agent.zip", monitor)
+    train.assert_called_once()
+    assert folder.parent == tmp_path / monitor.name
+    settings = json.loads((folder / "settings.json").read_text())
+    assert settings["monitor"] == "predictor"
     assert settings["features"] == "observation[:]"
-    assert settings["window_size"] == 16
-    assert settings["score_window"] == 32
-    assert settings["threshold"] == 1.25
-    fitted_monitor().save(path)
-    with (
-        patch.object(PredictorMonitor, "load") as load,
-        patch.object(evaluate_monitor, "load_agent"),
-        patch.object(evaluate_monitor, "evaluate") as evaluate,
-    ):
-        evaluate_monitor.evaluate_saved(tmp_path / "agent.zip")
-    load.assert_called_once_with(path)
-    assert evaluate.call_args.args[0] is load.return_value
+    assert settings["window_size"] == monitor.config.window_size
+    assert settings["score_window"] == monitor.config.score_window
+    assert settings["threshold"] == monitor.threshold
 
 
 def test_score_normalizes_each_channels_healthy_prediction_error() -> None:
@@ -224,19 +214,3 @@ def test_episode_scores_match_online_smoothing_and_reset_clears_all_history() ->
             assert result.score == pytest.approx(expected[step].item())
             assert result.alarm == (expected[step].item() > monitor.threshold)
     torch.testing.assert_close(monitor.episode_scores((sensors[:2], actions[:1])), torch.zeros(2))
-
-
-def test_legacy_checkpoint_keeps_original_score_and_threshold(tmp_path: Path) -> None:
-    monitor = fitted_monitor(1)
-    path = tmp_path / "legacy.pt"
-    monitor.save(path)
-    checkpoint = torch.load(path, weights_only=True)
-    del checkpoint["error_scale"]
-    del checkpoint["config"]["score_window"]
-    torch.save(checkpoint, path)
-    loaded = PredictorMonitor.load(path)
-    assert loaded.config.score_window == 1
-    assert loaded.threshold == monitor.threshold
-    observation = np.full(8, 2, dtype=np.float32)
-    loaded.reset(observation)
-    assert loaded.step(0, observation) == Prediction(4.0, True)

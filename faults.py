@@ -74,8 +74,7 @@ class SensorFault(gym.Wrapper[Observation, int, Observation, int]):
                 result[:6] += (self.pink_state * self.sigma).astype(np.float32)
                 white = self.rng.normal(0, 1, size=6)
                 self.pink_state = (
-                    PINK_NOISE_DECAY * self.pink_state
-                    + np.sqrt(1.0 - PINK_NOISE_DECAY**2) * white
+                    PINK_NOISE_DECAY * self.pink_state + np.sqrt(1.0 - PINK_NOISE_DECAY**2) * white
                 )
             else:
                 result[:6] += self.rng.normal(0, self.sigma, size=6).astype(np.float32)

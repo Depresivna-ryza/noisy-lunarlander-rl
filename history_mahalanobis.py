@@ -59,6 +59,8 @@ class HistoryMahalanobisMonitor(Monitor):
     squared distances or probabilities.
     """
 
+    name = "history-mahalanobis"
+
     mean: Matrix
     scale: Matrix
     precision: Matrix
@@ -120,7 +122,23 @@ class HistoryMahalanobisMonitor(Monitor):
         self.prediction = Prediction(score, score > self.threshold)
         return self.prediction
 
-    def save(self, path: Path) -> None:
+    @property
+    def settings(self) -> dict[str, object]:
+        return {
+            "window": self.window,
+            "features": f"observation[:6], {self.window} consecutive observations",
+            "calibration_unit": "healthy_episode_maximum",
+            "train_episodes": TRAIN_EPISODES,
+            "calibration_episodes": CALIBRATION_EPISODES,
+            "train_seed": TRAIN_SEED,
+            "calibration_seed": CALIBRATION_SEED,
+            "threshold_quantile": THRESHOLD_QUANTILE,
+            "covariance_regularization": COVARIANCE_REGULARIZATION,
+            "score": "Mahalanobis distance (square root of quadratic form)",
+        }
+
+    def _save(self, folder: Path) -> None:
+        path = folder / "monitor.npz"
         np.savez(
             path,
             mean=self.mean,
@@ -132,7 +150,8 @@ class HistoryMahalanobisMonitor(Monitor):
         )
 
     @classmethod
-    def load(cls, path: Path) -> "HistoryMahalanobisMonitor":
+    def _load(cls, folder: Path, agent: Agent | None = None) -> "HistoryMahalanobisMonitor":
+        path = folder / "monitor.npz"
         monitor = cls()
         with np.load(path, allow_pickle=False) as data:
             monitor.mean = cast(Matrix, data["mean"])
@@ -140,7 +159,7 @@ class HistoryMahalanobisMonitor(Monitor):
             monitor.precision = cast(Matrix, data["precision"])
             monitor.threshold = float(data["threshold"])
             monitor.window = int(data["window"])
-            feature = str(data["feature"].item()) if "feature" in data.files else FEATURE
+            feature = str(data["feature"].item())
             if feature != FEATURE:
                 raise ValueError(f"Saved monitor feature {feature!r} is not {FEATURE!r}.")
         monitor.prediction = Prediction(0.0, False)

@@ -79,9 +79,10 @@ def test_training_separates_fit_and_calibration_and_regularizes_covariance() -> 
 
 def test_saved_monitor_preserves_scores_and_threshold(tmp_path: Path) -> None:
     monitor = fitted_monitor()
-    path = tmp_path / "monitor.npz"
+    path = tmp_path / "monitor"
     monitor.save(path)
-    loaded = MahalanobisMonitor.load(path)
+    loaded = Monitor.load(path)
+    assert isinstance(loaded, MahalanobisMonitor)
     observation = np.arange(8, dtype=np.float32)
     assert loaded.reset(observation) == monitor.reset(observation)
     assert loaded.threshold == monitor.threshold
@@ -132,7 +133,7 @@ class ShortLander(gym.Env[Observation, int]):
         return np.full(8, self.steps, dtype=np.float32), -123.0, self.steps == 4, False, {}
 
 
-class CountingMonitor(Monitor):
+class CountingMonitor(MahalanobisMonitor):
     threshold = 2.0
     prediction = Prediction(0.0, False)
 

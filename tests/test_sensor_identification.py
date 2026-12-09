@@ -197,12 +197,11 @@ def test_evaluation_saves_only_detected_predictions_and_accuracy_metrics(tmp_pat
 
 
 def test_saved_evaluation_selects_latest_predictor_and_skips_newer_vae(tmp_path: Path) -> None:
-    older = tmp_path / "monitor-001" / "monitor.pt"
-    newer = tmp_path / "monitor-002" / "monitor.pt"
-    older.parent.mkdir()
-    newer.parent.mkdir()
+    older = tmp_path / "predictor" / "001"
+    newer = tmp_path / "vae" / "002"
     fitted_monitor().save(older)
-    torch.save({"monitor": "vae"}, newer)
+    newer.mkdir(parents=True)
+    (newer / "settings.json").write_text('{"monitor": "vae"}')
     with (
         patch.object(identification, "load_agent"),
         patch.object(identification, "evaluate") as evaluate,
@@ -210,6 +209,16 @@ def test_saved_evaluation_selects_latest_predictor_and_skips_newer_vae(tmp_path:
         result = identification.evaluate_saved(tmp_path / "agent.zip")
     assert result is evaluate.return_value
     assert isinstance(evaluate.call_args.args[0], PredictorMonitor)
-    assert evaluate.call_args.args[2].parent == older.parent
-    with pytest.raises(FileNotFoundError, match="predictor"):
-        identification.evaluate_saved(tmp_path / "agent.zip", newer)
+    assert evaluate.call_args.args[2].parent == older
+
+
+def test_saved_identification_accepts_explicit_predictor_folder(tmp_path: Path) -> None:
+    folder = tmp_path / "predictor" / "001"
+    fitted_monitor().save(folder)
+    with (
+        patch.object(identification, "load_agent"),
+        patch.object(identification, "evaluate") as evaluate,
+    ):
+        identification.evaluate_saved(tmp_path / "agent.zip", folder)
+    assert isinstance(evaluate.call_args.args[0], PredictorMonitor)
+    assert evaluate.call_args.args[2].parent == folder

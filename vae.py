@@ -82,6 +82,8 @@ class VAEMonitor(Monitor):
     Inference uses the posterior mean; alarms are strict and do not latch.
     """
 
+    name = "vae"
+
     mean: Tensor
     scale: Tensor
     threshold: float
@@ -195,7 +197,17 @@ class VAEMonitor(Monitor):
             self.prediction = Prediction(score, score > self.threshold)
         return self.prediction
 
-    def save(self, path: Path) -> None:
+    @property
+    def settings(self) -> dict[str, object]:
+        return {
+            **asdict(self.config),
+            "features": "observation[:6]",
+            "calibration_unit": "healthy_episode_maximum",
+            "score": "Newest observation standardized reconstruction MSE (posterior mean)",
+        }
+
+    def _save(self, folder: Path) -> None:
+        path = folder / "monitor.pt"
         checkpoint: Checkpoint = {
             "config": asdict(self.config),
             "state_dict": self.model.state_dict(),
@@ -206,7 +218,8 @@ class VAEMonitor(Monitor):
         torch.save(checkpoint, path)
 
     @classmethod
-    def load(cls, path: Path) -> "VAEMonitor":
+    def _load(cls, folder: Path, agent: Agent | None = None) -> "VAEMonitor":
+        path = folder / "monitor.pt"
         checkpoint = cast(Checkpoint, torch.load(path, map_location="cpu", weights_only=True))
         monitor = cls(VAEConfig(**checkpoint["config"]))
         monitor.model.load_state_dict(checkpoint["state_dict"])

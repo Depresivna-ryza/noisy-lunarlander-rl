@@ -5,7 +5,6 @@ import json
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import cast
 
 import matplotlib
 import torch
@@ -17,6 +16,7 @@ from matplotlib.figure import Figure
 
 from agent import Agent, choose_action, load_agent, model_path
 from faults import SENSORS, SensorFault, make_lander
+from monitor import Monitor, latest_monitor
 from predictor import PredictorMonitor
 from trajectories import Trajectory
 
@@ -246,21 +246,13 @@ def evaluate(monitor: PredictorMonitor, agent: Agent, folder: Path) -> Path:
 def evaluate_saved(path: Path | None = MODEL, monitor_path: Path | None = MONITOR) -> Path:
     torch.set_num_threads(1)
     path = model_path(path)
-    candidates = (
-        [monitor_path]
-        if monitor_path is not None
-        else sorted(path.parent.glob("monitor-*/monitor.pt"), reverse=True)
-    )
-    for candidate in candidates:
-        checkpoint = cast(
-            dict[str, object], torch.load(candidate, map_location="cpu", weights_only=True)
-        )
-        if checkpoint.get("monitor") == "predictor":
-            folder = candidate.parent / f"identification-{datetime.now():%Y%m%d-%H%M%S-%f}"
-            return evaluate(PredictorMonitor.load(candidate), load_agent(path), folder)
-    raise FileNotFoundError(
-        "No predictor checkpoint found; run train_monitor.py with MONITOR_TYPE='predictor'"
-    )
+    monitor_path = monitor_path or latest_monitor(path.parent, PredictorMonitor.name)
+    agent = load_agent(path)
+    monitor = Monitor.load(monitor_path, agent)
+    if not isinstance(monitor, PredictorMonitor):
+        raise ValueError("Sensor identification requires a predictor monitor")
+    folder = monitor_path / f"identification-{datetime.now():%Y%m%d-%H%M%S-%f}"
+    return evaluate(monitor, agent, folder)
 
 
 if __name__ == "__main__":

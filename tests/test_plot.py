@@ -97,22 +97,18 @@ def test_fixed_noise_uses_a_box_for_each_sigma() -> None:
 @pytest.mark.parametrize("experiment", ["noise_growth", "noise_fixed", "noise_onset"])
 def test_noise_plots_only_label_pink_noise_when_enabled(experiment: str) -> None:
     rows = [
-        dict(row, pink_noise="true")
-        for row in sample_rows()
-        if row["experiment"] == experiment
+        dict(row, pink_noise="true") for row in sample_rows() if row["experiment"] == experiment
     ]
     figure = comparison_figure(experiment, rows, healthy=150)
     titles = [ax.get_title() for ax in figure.axes]
-    if figure._suptitle is not None:
-        titles.append(figure._suptitle.get_text())
+    titles.append(figure.get_suptitle())
     assert any("Pink noise" in title for title in titles)
     plt.close(figure)
 
     rows = [dict(row, pink_noise="false") for row in rows]
     figure = comparison_figure(experiment, rows, healthy=150)
     titles = [ax.get_title() for ax in figure.axes]
-    if figure._suptitle is not None:
-        titles.append(figure._suptitle.get_text())
+    titles.append(figure.get_suptitle())
     assert all("Pink noise" not in title for title in titles)
     plt.close(figure)
 

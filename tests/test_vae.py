@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 import torch
 
-import evaluate_monitor
 import trajectories
 import vae
 from agent import Agent
@@ -132,9 +131,10 @@ def test_training_calibration_reproducibility_and_checkpoint(tmp_path: Path) -> 
     torch.testing.assert_close(
         scores, repeated.scores(*repeated.windows(calibration)), rtol=0, atol=0
     )
-    path = tmp_path / "monitor.pt"
+    path = tmp_path / "monitor"
     monitor.save(path)
-    loaded = VAEMonitor.load(path)
+    loaded = Monitor.load(path)
+    assert isinstance(loaded, VAEMonitor)
     assert loaded.config == config
     assert loaded.threshold == monitor.threshold
     assert loaded.prediction == Prediction(0.0, False)
@@ -157,24 +157,6 @@ def test_conditional_vae_uses_actions_and_is_deterministic_in_eval_mode() -> Non
     changed, _, _ = model(observations, actions + 1)
     torch.testing.assert_close(first, repeated, rtol=0, atol=0)
     assert not torch.equal(first, changed)
-
-
-@pytest.mark.parametrize("suffix", ["pt", "npz"])
-def test_evaluate_saved_dispatches_both_checkpoint_formats(tmp_path: Path, suffix: str) -> None:
-    folder = tmp_path / "monitor-20261208"
-    folder.mkdir()
-    checkpoint = folder / f"monitor.{suffix}"
-    checkpoint.touch()
-    loader = VAEMonitor if suffix == "pt" else evaluate_monitor.MahalanobisMonitor
-    with (
-        patch.object(evaluate_monitor.torch, "load", return_value={}),
-        patch.object(loader, "load") as load,
-        patch.object(evaluate_monitor, "load_agent"),
-        patch.object(evaluate_monitor, "evaluate") as evaluate,
-    ):
-        evaluate_monitor.evaluate_saved(tmp_path / "agent.zip")
-    load.assert_called_once_with(checkpoint)
-    assert evaluate.call_args.args[0] is load.return_value
 
 
 def test_calibration_weights_episodes_equally_and_includes_short_episodes() -> None:
