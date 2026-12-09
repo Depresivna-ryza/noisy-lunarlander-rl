@@ -124,7 +124,7 @@ However, our agent lands reliably before step $400$, so a majority would be just
 various onsets, and saw that all interesting behaviour happens in the range $[0,400]$.
 
 \[
-  t_0 \sim \text{Normal}(0,400)
+  t_0 \sim \text{DiscreteUniform}\{0,1,\ldots,400\}
 \]
 
 
@@ -204,7 +204,7 @@ actions, activations of the neural network of the agent.
 
 All of our monitor work based on a score, determining how much the Monitor scores the newest observation as an outlier.
 
-We then set a threshold above which the monitor is "set-off". Only the first occurrence of this counts in our experiments.
+We then set a threshold above which the monitor is "set-off". Our experiments record the first alarm overall and, separately, the first post-onset alarm used to measure detection delay.
 
 
 The threshold is always set as the $0.95$ quantile on healthy episodes. 
@@ -266,7 +266,7 @@ but would fail to recreate faulty ones.
 Our next monitor was a predictor model. Given input, which is stacked window of past observations along with actions, the 
 model predicts the next observation. This is a simple neural network trained on healthy trajectories. 
 
-This monitor's score is then a MSE between the received observation and the predicted one.
+This monitor's score is then a normalized MSE between the received observation and the predicted one, with each channel's error divided by its healthy prediction-error RMS before squaring.
 
 
 Additional improvement for this monitor was to use smoothing over past few observations, not just the score of the latest one.
@@ -285,7 +285,7 @@ However, even though improved, it still cannot reliably predict the frozen senso
 Figure above simply compares which frozen sensor is hardest to detect. Overall, there aren't significant outliers (maybe besides "angle"
  being slightly easier to detect)
 
-\plotimage{/home/papek/noisy-rl/runs/20261209-141322-472087/mahalanobis/20261209-171102-612296/evaluation-20261209-172012-299859/delays.png}{0.20}{}
+\plotimage{/home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/delays.png}{0.20}{}
 
 
 
@@ -362,7 +362,7 @@ has deltas always 0, which is a clear outlier.
 
 To also predict which sensor is broken when a monitor is triggered (only in the frozen sensor case), we use the predictor model monitor.
 
-Since it's based on difference of predictions, it's easy to extract which sensor differs the most and predict that sensor as the faulty.
+Since it's based on normalized prediction errors, we select the sensor with the largest mean normalized squared error over the rolling score window and predict that sensor as the faulty.
 
 
 \plotimage{\agentdir/predictor/20261209-153425-029775/identification-20261209-155056-095087/classification.png}{0.39}{Sensor identification: 36.4\% accuracy among 107 detected episodes; 13 undetected episodes are excluded.}

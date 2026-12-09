@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.29 (TeX Live 2026) (preloaded format=pdflatex 2026.10.21)  9 DEC 2026 17:58
+This is pdfTeX, Version 3.141592653-2.6-1.40.29 (TeX Live 2026) (preloaded format=pdflatex 2026.10.21)  9 DEC 2026 18:07
 entering extended mode
  restricted \write18 enabled.
  file:line:error style messages enabled.
@@ -459,32 +459,33 @@ File: /home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425
 <use /home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/summary_sensor.png>
 Package pdftex.def Info: /home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/summary_sensor.png  used on input line 283.
 (pdftex.def)             Requested size: 500.73672pt x 83.45612pt.
-File: /home/papek/noisy-rl/runs/20261209-141322-472087/mahalanobis/20261209-171102-612296/evaluation-20261209-172012-299859/delays.png Graphic file (type png)
-<use /home/papek/noisy-rl/runs/20261209-141322-472087/mahalanobis/20261209-171102-612296/evaluation-20261209-172012-299859/delays.png>
-Package pdftex.def Info: /home/papek/noisy-rl/runs/20261209-141322-472087/mahalanobis/20261209-171102-612296/evaluation-20261209-172012-299859/delays.png  used on input line 288.
+</home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/delays.png, id=117, 867.24pt x 289.08pt>
+File: /home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/delays.png Graphic file (type png)
+<use /home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/delays.png>
+Package pdftex.def Info: /home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/delays.png  used on input line 288.
 (pdftex.def)             Requested size: 448.96922pt x 149.65639pt.
  [8 </home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/summary.png> </home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/summary_sensor.png>]
-</home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/noise/scores_noise.png, id=129, 1156.32pt x 975.645pt>
+</home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/noise/scores_noise.png, id=130, 1156.32pt x 975.645pt>
 File: /home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/noise/scores_noise.png Graphic file (type png)
 <use /home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/noise/scores_noise.png>
 Package pdftex.def Info: /home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/noise/scores_noise.png  used on input line 296.
 (pdftex.def)             Requested size: 500.75436pt x 422.51149pt.
-</home/papek/noisy-rl/runs/20261209-141322-472087/delta-mahalanobis/20261209-154216-654812/evaluation-20261209-154350-542570/summary.png, id=130, 1084.05pt x 361.35pt>
+ [9 </home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/delays.png> </home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/noise/scores_noise.png>]
+</home/papek/noisy-rl/runs/20261209-141322-472087/delta-mahalanobis/20261209-154216-654812/evaluation-20261209-154350-542570/summary.png, id=139, 1084.05pt x 361.35pt>
 File: /home/papek/noisy-rl/runs/20261209-141322-472087/delta-mahalanobis/20261209-154216-654812/evaluation-20261209-154350-542570/summary.png Graphic file (type png)
 <use /home/papek/noisy-rl/runs/20261209-141322-472087/delta-mahalanobis/20261209-154216-654812/evaluation-20261209-154350-542570/summary.png>
 Package pdftex.def Info: /home/papek/noisy-rl/runs/20261209-141322-472087/delta-mahalanobis/20261209-154216-654812/evaluation-20261209-154350-542570/summary.png  used on input line 310.
 (pdftex.def)             Requested size: 500.76979pt x 166.92326pt.
- [9 </home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/noise/scores_noise.png>]
-</home/papek/noisy-rl/runs/20261209-141322-472087/delta-mahalanobis/20261209-154216-654812/evaluation-20261209-154350-542570/delays.png, id=138, 867.24pt x 289.08pt>
+</home/papek/noisy-rl/runs/20261209-141322-472087/delta-mahalanobis/20261209-154216-654812/evaluation-20261209-154350-542570/delays.png, id=140, 867.24pt x 289.08pt>
 File: /home/papek/noisy-rl/runs/20261209-141322-472087/delta-mahalanobis/20261209-154216-654812/evaluation-20261209-154350-542570/delays.png Graphic file (type png)
 <use /home/papek/noisy-rl/runs/20261209-141322-472087/delta-mahalanobis/20261209-154216-654812/evaluation-20261209-154350-542570/delays.png>
 Package pdftex.def Info: /home/papek/noisy-rl/runs/20261209-141322-472087/delta-mahalanobis/20261209-154216-654812/evaluation-20261209-154350-542570/delays.png  used on input line 311.
 (pdftex.def)             Requested size: 500.77641pt x 166.92546pt.
  [10 </home/papek/noisy-rl/runs/20261209-141322-472087/delta-mahalanobis/20261209-154216-654812/evaluation-20261209-154350-542570/summary.png> </home/papek/noisy-rl/runs/20261209-141322-472087/delta-mahalanobis/20261209-154216-654812/evaluation-20261209-154350-542570/delays.png>]
-<runs/20261209-141322-472087/predictor/20261209-153425-029775/identification-20261209-155056-095087/classification.png, id=147, 1011.78pt x 433.62pt>
+<runs/20261209-141322-472087/predictor/20261209-153425-029775/identification-20261209-155056-095087/classification.png, id=149, 1011.78pt x 433.62pt>
 File: runs/20261209-141322-472087/predictor/20261209-153425-029775/identification-20261209-155056-095087/classification.png Graphic file (type png)
 <use runs/20261209-141322-472087/predictor/20261209-153425-029775/identification-20261209-155056-095087/classification.png>
-Package pdftex.def Info: runs/20261209-141322-472087/predictor/20261209-153425-029775/identification-20261209-155056-095087/classification.png  used on input line 370.
+Package pdftex.def Info: runs/20261209-141322-472087/predictor/20261209-153425-029775/identification-20261209-155056-095087/classification.png  used on input line 368.
 (pdftex.def)             Requested size: 500.77861pt x 214.6194pt.
  [11 <./runs/20261209-141322-472087/predictor/20261209-153425-029775/identification-20261209-155056-095087/classification.png>] (./report.aux)
  ***********
@@ -495,18 +496,18 @@ Package rerunfilecheck Info: File `report.out' has not changed.
 (rerunfilecheck)             Checksum: 79C7AC49EE71AFE992B65D1FA8C58A3B;1712.
  ) 
 Here is how much of TeX's memory you used:
- 11220 strings out of 469040
- 188565 string characters out of 5457101
+ 11227 strings out of 469040
+ 189495 string characters out of 5457101
  594951 words of memory out of 5000000
- 40172 multiletter control sequences out of 15000+600000
+ 40179 multiletter control sequences out of 15000+600000
  673224 words of font info for 62 fonts, out of 8000000 for 9000
  14 hyphenation exceptions out of 8191
  74i,6n,79p,388b,647s stack positions out of 10000i,1000n,20000p,200000b,200000s
 </home/papek/.TinyTeX/texmf-dist/fonts/type1/public/lm/lmbx10.pfb></home/papek/.TinyTeX/texmf-dist/fonts/type1/public/lm/lmbx12.pfb></home/papek/.TinyTeX/texmf-dist/fonts/type1/public/lm/lmex10.pfb></home/papek/.TinyTeX/texmf-dist/fonts/type1/public/lm/lmmi10.pfb></home/papek/.TinyTeX/texmf-dist/fonts/type1/public/lm/lmmi7.pfb></home/papek/.TinyTeX/texmf-dist/fonts/type1/public/lm/lmr10.pfb></home/papek/.TinyTeX/texmf-dist/fonts/type1/public/lm/lmr7.pfb></home/papek/.TinyTeX/texmf-dist/fonts/type1/public/lm/lmr9.pfb></home/papek/.TinyTeX/texmf-dist/fonts/type1/public/lm/lmsy10.pfb>
-Output written on report.pdf (11 pages, 2118904 bytes).
+Output written on report.pdf (11 pages, 2167209 bytes).
 PDF statistics:
- 217 PDF objects out of 1000 (max. 8388607)
+ 219 PDF objects out of 1000 (max. 8388607)
  151 compressed objects within 2 object streams
  46 named destinations out of 1000 (max. 500000)
- 161 words of extra memory for PDF output out of 10000 (max. 10000000)
+ 166 words of extra memory for PDF output out of 10000 (max. 10000000)
 
