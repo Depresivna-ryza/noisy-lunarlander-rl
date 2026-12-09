@@ -66,6 +66,9 @@ using that implementation's default configuration. Evaluation accepts a saved mo
 run folder. Use `--help` for usage. Omit the arguments to use the configured training
 monitor or the latest saved monitor for evaluation.
 
+Monitor evaluation saves `summary_sensor.png` beside `summary.png`: six panels compare
+detection metrics for each frozen sensor, using the same healthy baseline in every panel.
+
 `src/noisy_rl/train_monitor.py` uses `MONITOR = PredictorMonitor()` by default. Replace it with
 `MahalanobisMonitor()`, `HistoryMahalanobisMonitor(window=2)`,
 `DeltaMahalanobisMonitor(window=15)`, `LayerMahalanobisMonitor(site="pi_vf")`, or

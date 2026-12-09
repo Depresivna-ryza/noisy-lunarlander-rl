@@ -1,5 +1,6 @@
 """Detection counts and histograms use episodes, not alarmed timesteps."""
 
+from dataclasses import replace
 from typing import cast
 
 import numpy as np
@@ -12,7 +13,9 @@ from noisy_rl.evaluate_monitor import (
     metric_counts,
     summarize_episode,
     summary_figure,
+    summary_sensor_figure,
 )
+from noisy_rl.faults import SENSORS
 
 
 def episode(index: int, onset: int | None, length: int, alarms: tuple[int, ...]) -> Episode:
@@ -74,3 +77,29 @@ def test_no_exposure_is_undefined_and_empty_histogram_is_valid() -> None:
     assert all(
         sum(cast(Rectangle, bar).get_height() for bar in ax.patches) == 0 for ax in histogram.axes
     )
+
+
+def test_sensor_summary_uses_shared_healthy_baseline_and_individual_sensor_metrics() -> None:
+    episodes = [
+        replace(episode(0, None, 100, (0,)), condition="healthy"),
+        replace(episode(1, None, 100, ()), condition="healthy"),
+        *[
+            replace(episode(index + 2, 10, 100, (20,) if index % 2 == 0 else ()), condition=sensor)
+            for index, sensor in enumerate(SENSORS)
+        ],
+        replace(episode(8, 200, 100, ()), condition="x"),  # Unexposed: excluded.
+    ]
+    figure = summary_sensor_figure(episodes)
+    assert len(figure.axes) == 6
+    assert [ax.get_title() for ax in figure.axes] == [
+        sensor.replace("_", " ").capitalize() for sensor in SENSORS
+    ]
+    for index, ax in enumerate(figure.axes):
+        detected = index % 2 == 0
+        np.testing.assert_array_equal(
+            [cast(Rectangle, bar).get_width() for bar in ax.patches],
+            [50, 50, 0, *[100 if detected else 0] * 4, 0 if detected else 100],
+        )
+        assert [text.get_text() for text in ax.texts][:2] == ["1/2", "1/2"]
+        assert [text.get_text() for text in ax.texts][2] == "0/1"
+        assert ax.get_xlim() == (0, 115)

@@ -114,11 +114,33 @@ def test_score_plot_marks_threshold_fault_onset_and_episode_outcome(outcome: Out
     np.testing.assert_array_equal(ax.lines[0].get_xdata(), np.arange(5))
     np.testing.assert_array_equal(ax.lines[1].get_ydata(), [2.5, 2.5])
     np.testing.assert_array_equal(ax.lines[2].get_xdata(), [2, 2])
-    np.testing.assert_array_equal(ax.lines[3].get_xdata(), [4, 4])
+    np.testing.assert_array_equal(ax.lines[3].get_xdata(), [3, 3])
+    assert ax.lines[3].get_label() == "First monitor alarm"
+    np.testing.assert_array_equal(ax.lines[4].get_xdata(), [4, 4])
     label, color, marker = OUTCOME_STYLES[outcome]
-    assert ax.lines[3].get_color() == color
-    assert ax.lines[4].get_marker() == marker
+    assert ax.lines[4].get_color() == color
+    assert ax.lines[5].get_marker() == marker
     assert f"{label} at step 4" in ax.get_title()
+
+
+@pytest.mark.parametrize("first_alarm", [None, 0, 1, 3])
+def test_score_plot_marks_first_alarm_even_before_fault_onset(
+    first_alarm: int | None,
+) -> None:
+    traces = [
+        Trace("noise", 0, 42, step, float(step), first_alarm is not None and step >= first_alarm)
+        for step in range(5)
+    ]
+    episode = summarize_episode(traces, 2, "timeout")
+    figure = score_figure(traces, [episode], 2.5)
+    markers = [line for line in figure.axes[0].lines if line.get_label() == "First monitor alarm"]
+    if first_alarm is None:
+        assert not markers
+    else:
+        assert len(markers) == 1
+        np.testing.assert_array_equal(markers[0].get_xdata(), [first_alarm, first_alarm])
+        assert markers[0].get_color() == "tab:purple"
+        assert markers[0].get_linestyle() == "--"
 
 
 class ShortLander(gym.Env[Observation, int]):
@@ -234,4 +256,6 @@ def test_evaluation_saves_separate_fault_cases_and_shared_healthy_baseline(tmp_p
         assert all(row["outcome"] == "crash_or_outside" for row in episodes)
         assert all((output / case / f"scores_{name}.png").exists() for name in conditions)
     assert (output / "settings.json").exists()
-    assert all((output / f"{name}.png").exists() for name in ("summary", "delays"))
+    assert all(
+        (output / f"{name}.png").exists() for name in ("summary", "summary_sensor", "delays")
+    )

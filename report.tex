@@ -1,0 +1,396 @@
+% Build from the repository root:
+% pdflatex -interaction=nonstopmode -halt-on-error -output-directory=runs/report report.tex
+% Figures are unmodified outputs of the project's plotting/evaluation scripts.
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=17mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\captionsetup{font=small,skip=3pt,hypcap=false}
+\newcommand{\agentdir}{runs/20261209-141322-472087}
+\newcommand{\evaldir}{\agentdir/evaluation-20261209-152140-496586}
+\newcommand{\deltadir}{\agentdir/delta-mahalanobis/20261209-154216-654812/evaluation-20261209-154350-542570}
+\newcommand{\preddir}{\agentdir/predictor/20261209-153425-029775/evaluation-20261209-153430-967166}
+\newcommand{\vaedir}{\agentdir/vae/20261209-154652-059619/evaluation-20261209-154721-103597}
+\newcommand{\plotimage}[3]{%
+  \begin{center}
+  \includegraphics[width=\linewidth,height=#2\textheight,keepaspectratio]{#1}
+  \captionof{figure}{#3}
+  \end{center}}
+\begin{document}
+\begin{center}
+{\LARGE\bfseries Monitoring faulty LunarLander}\\[4pt]
+% {\large Sensor faults and runtime monitoring in LunarLander}
+\end{center}
+
+\section{Train an agent that lands reliably}
+% We trained a Stable-Baselines3 PPO agent in LunarLander-v3 with discrete actions and no wind.
+% PPO provided a practical baseline so the experiments could focus on sensor faults.
+% The saved run uses seed 42, a requested budget of one million steps, 16 environments,
+% learning rate $3\times10^{-4}$ and discount $\gamma=0.999$.
+
+
+We implemented a PPO agent for LunarLander. We used Stable Baselines 3 for the implementation along with recommended
+hyperparameters for LunarLander.
+
+
+We chose PPO algorithm because it's stable and simple. 
+
+% TODO: noisy training
+
+
+
+
+\plotimage{/home/papek/noisy-rl/runs/training.png}{0.5}{}
+\plotimage{\evaldir/healthy.png}{0.29}{}
+
+An episode is considered a success if the total reward is at least 200. We achieved this reliably with our agent.
+
+
+% Landing success follows the environment's terminal landing reward; a total return of 200
+% is a separate performance reference. These results concern one trained agent.
+
+
+
+
+
+
+
+
+
+Our training of the agent is done strictly before any fault is introduced with a "healthy" environment. All of the 
+following experiments with added faults are with an agent that wasn't trained on them.
+
+
+
+
+
+
+
+\newpage
+\section{Sensor failures}
+
+
+Our Gymnasium wrapper changes only the six continuous sensor readings
+$(x,y,v_x,v_y,angle,angularVelocity)$; both leg-contact flags remain intact.
+
+Before an episode we sample an onset of failure $t_0$. 
+At that timestep the failure starts and continues thorought the episode.
+
+
+One fault type is active per episode and resets with the environment.
+For growing white Gaussian noise,
+\[
+ \widetilde o_{t,i}=o_{t,i}+\epsilon_{t,i},\qquad
+ \epsilon_{t,i}\sim\mathcal N(0,\sigma_t^2),\qquad
+ \sigma_t=g\max(0,t-t_0).
+\]
+
+For failure, one sensor freezes at its reading at $t_0$.
+
+
+These faults are mutually exclusive, only one can happen per episode.
+
+We have also noticed a typo in the assignment: 
+"The fault starts at a random point in time and continues over all following episodes. "
+This behaviour did not make sense to us, and after a discussion on the seminars, we concluded it was meant as "over all following steps".
+% it was clear that the fault should NOT have been continued throught the following episodes, but rather all following observations.
+
+% The main sweeps sample integer onset uniformly from $[0,400]$, concentrating faults
+% in the landing phase without guaranteeing onset before every episode ends.
+% The plots examine growth rate and onset separately; the monitor experiment uses $g=0.001$.
+
+\plotimage{\evaldir/noise_growth_fixed_onset.png}{0.34}{}
+
+
+We needed to set constant $g$ to a reasonable value. To do that, we set the onset of failure to exactly $t_0 = 100$
+and looked at various values of $g$.
+
+Both high and low values are not good for this task. Low values don't affect agent and high values degrade 
+it too fast for this task to be interesting. Based on that we chose $g=0.001$ as a sane value and use that throught our experiments.
+
+
+
+\plotimage{\evaldir/noise_onset.png}{0.29}{}
+
+Hard limit on the episode steps in LunarLander is 1000. We could sample the onset of failure uniformly from this. 
+However, our agent lands reliably before step $400$, so a majority would be just healthy episodes. We experimented with 
+varius onsets, and saw that all interesting behaviour happens in the range $[0,400]$.
+
+\[
+  t_0 \sim \text{Normal}(0,400)
+\]
+
+
+
+
+
+
+
+
+\newpage
+\section{What do the faults do to the agent?}
+Fault severity depends on both the affected sensor and onset. Late-onset conditions
+can include episodes that finish before a fault is injected.
+
+\plotimage{\evaldir/fault_summary.png}{0.35}{}
+
+
+We tested each fault separately. 8 cases, one for no fault, one for added noise, and six for each of sensor failures.
+Since the reward and success degradation is heavily dependant on the onset of the fault, we also looked at varius onset ranges.
+
+\plotimage{\evaldir/fault_onset_heatmap.png}{0.36}{}
+
+Most notable degradation of agent is in the case added noise and failure of sensor "vy" which is vertical 
+velocity. The figure above also shows how the failure affects the agent. Most notably, almost no degradation happens,
+for sensors "y" and "x" and also for any fault onset after step 400 and sooner onset generally has greater impact. 
+Additionally, the type of fault (frozen "vy" and "noise") has different impact on the agent. Sensor "vy" degrades
+the total reward significantly, but added noise has worse success rate (lunarlander landing by the episode end).
+
+
+\newpage
+\subsection*{Noise tolerance and sensor importance}
+
+% At fixed noise $\sigma=0.03$, 92/100 episodes land; at $\sigma=0.06$, 69/100 land;
+% at $\sigma=0.1$, none land. These results depend on the sampled onset.
+% Frozen $v_y$ is the most damaging failure (15/100 landings); frozen $y$ permits 95/100.
+% A plausible explanation is the importance of vertical velocity for braking, but the
+% experiment does not establish the policy's internal reasoning.
+
+
+
+
+To test how much noise can the agent take, we tested varius other growth rates than the default $0.001$.
+
+\plotimage{\evaldir/noise_growth.png}{0.34}{}
+
+The experiment above uses onset rate sampled from [0,400]. The episode returns starts to visibly 
+worsen at growth rate $0.0003$
+
+\plotimage{\evaldir/failure_sensor.png}{0.34}{}
+
+Similairly as per the experiment before, the figure abose shows that sensor "vy" is a clear outlier in how 
+much it worsens the episodic returns. 
+
+To explain this, we looked at some actual episodes of Lunarlander with this fault, and the agent visibly loses 
+sense of his vertical speed and then rapidly either crashes downwards or accelerates up.
+
+
+
+
+
+
+
+
+
+
+\newpage
+\section{Monitors}
+
+
+All implemented monitors train on healthy data only. We chose this so it mimics the idea of developing and 
+training the agent without knowing if or what fault will later occur.
+
+
+Our monitors take as input anything that the agent has available (except rewards), namely: observations (degraded only),
+actions, activations of the neural network of the agent.
+
+
+All of our monitor work based on a score, determining how much the Monitor scores the newest observation as an outlier.
+
+We then set a threshold above which the monitor is "set-off". Only the first occurence of this counts in our experiments.
+
+
+The threshold is always set as the $0.95$ quantile on healthy episodes. 
+After a monitor is trained. We sample healthy episodes to get this quantile.
+
+
+This means that we expect the monitor to trigger on $\sim 0.05$ of episodes as a false positive. This doesn't give us any 
+guarantee or prediction about what the monitor's behavour will be on faulty episodes.
+
+
+
+\subsection{Mahalanobis monitor}
+
+Our first (baseline) monitor, uses mahalanobis distance. This is measured between the received observation and 
+statistics measured on the healthy episodes (mean, covariance matrix).
+
+
+\plotimage{/home/papek/noisy-rl/runs/20261209-141322-472087/mahalanobis/20261209-171102-612296/evaluation-20261209-172012-299859/summary.png}{0.17}{}
+
+The figure above shows a summary of how the monitor performs on each of the two faults. 
+
+First two rows show behavour on healthy episodes. This is to validate false positives (in this case 2/20).
+
+The rest of the rows show monitor behaviour on faulty environment (triggered before fault, after K steps, never).
+
+
+This monitor served as a baseline upon which we then tried to improve, since this one doesn't work well.
+
+
+\plotimage{/home/papek/noisy-rl/runs/20261209-141322-472087/mahalanobis/20261209-171102-612296/evaluation-20261209-172012-299859/delays.png}{0.20}{}
+
+The above shows delay after which the monitor was trigged.
+
+
+\subsection{Additional Monitors}
+
+We tried various monitors, all of which slightly outperformed the baseline, namely:
+
+\paragraph{Mahalanobis on neuron activation}
+
+We tried the same as the default Mahalanobis but on activation functions of the penultimate layer of the PPO Agent.
+
+Only viable layer to monitor was the penultimate one, the others showed worse performance.
+
+\paragraph{Mahalanobis on observation window}
+
+To give more context to the monitor, we tried to do use stacked observations instead of a single one. This was slightly better.
+
+\paragraph{Variational Auto-Encoder}
+
+We also trained a VAE on past observations. Idea was that the VAE can recreate observation windows it was trained on
+but would fail to recreate faulty ones.
+
+
+
+
+\subsection{Predictor Model Monitor}
+
+Our next monitor was a predictor model. Given input, which is stacked window of past observations along with actions, the 
+model predicts the next observation. This is a simple neural network trained on healthy trajectories. 
+
+This monitor's score is then a MSE between the received observation and the predicted one.
+
+
+Additional improvement for this monitor was to use smoothing over past few observations, not just the score of the latest one.
+
+
+\plotimage{/home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/summary.png}{0.17}{}
+
+This monitor outperformed all of the previous ones. Generally, predicting the noisy fault was a simpler task for this model and achieved good metrics.
+
+However, even though improved, it still cannot reliably predict the frozen sensor failure.
+
+
+
+\plotimage{/home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/summary_sensor.png}{0.26}{}
+
+Figure above simply compares which frozen sensor is hardest to detect. Overall, there aren't significant outlires (maybe besides "angle"
+ being slightly easier to detect)
+
+\plotimage{/home/papek/noisy-rl/runs/20261209-141322-472087/mahalanobis/20261209-171102-612296/evaluation-20261209-172012-299859/delays.png}{0.20}{}
+
+
+
+To visualize the score and how it increases on episodes, below is a visualization of how the monitor score increases 
+throught some episode samples
+
+
+\plotimage{/home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/noise/scores_noise.png}{1}{}
+
+
+
+\subsection{Mahalanobis on observation differences}
+
+We tried to implement our previous monitors without any knowledge of what the fault could be. This last monitor uses exact same 
+behavour as "Mahalanobis on observation window" but instead of stacked observations uses stack observation deltas, i.e. differences 
+from prior observation. 
+
+This works very well, but we're unsure if it should be considered "fair" and not overfit on the task, since a frozen sensor
+has deltas always 0, which is a clear outlier.
+
+
+\plotimage{/home/papek/noisy-rl/runs/20261209-141322-472087/delta-mahalanobis/20261209-154216-654812/evaluation-20261209-154350-542570/summary.png}{0.26}{}
+\plotimage{/home/papek/noisy-rl/runs/20261209-141322-472087/delta-mahalanobis/20261209-154216-654812/evaluation-20261209-154350-542570/delays.png}{0.26}{}
+
+
+\
+
+
+% observation Mahalanobis,
+% history Mahalanobis, delta Mahalanobis, policy-layer Mahalanobis, a next-observation
+% predictor, and a conditional VAE. We show three evaluated monitors for the same agent.
+
+% \begin{center}\small
+% \begin{tabular}{@{}lp{0.72\linewidth}@{}}
+% \toprule
+% Monitor & Input and score \\
+% \midrule
+% Delta Mahalanobis & Joint distance over 15 increments of the six continuous sensors. \\
+% Predictor & 16 observations and actions predict the next observation; normalized prediction error is averaged over 32 steps. \\
+% Conditional VAE & Reconstructs 16 continuous-observation samples, conditioned on connecting actions; scores the newest reconstruction error. \\
+% \bottomrule
+% \end{tabular}
+% \end{center}
+% No monitor receives true state, reward or fault onset. The predictor and VAE use actions.
+% Each displayed monitor calibrates its threshold on the 95th percentile of maxima from
+% 200 separate healthy episodes; alarms use $s_t>\tau$.
+
+% \section{False alarms and fault detection}
+% Evaluation uses 20 episodes per condition, paired seeds starting at 30000,
+% onset in $[0,400]$, and noise growth $g=0.001$.
+% All three monitors alarm in 2/20 healthy episodes; calibration's 5\% target is not a guarantee.
+% \plotimage{\preddir/summary.png}{0.17}{Predictor: post-onset detection in 19/20 noise and 82/120 frozen-sensor episodes.}
+% \plotimage{\vaedir/summary.png}{0.17}{Conditional VAE: post-onset detection in 19/20 noise and 53/120 frozen-sensor episodes.}
+
+% \newpage
+% \subsection*{Detection delay and warning before an unsuccessful landing}
+% The first post-onset alarm defines delay. The histograms include detected episodes only;
+% misses remain in the preceding summary plots. Alarms do not stop the evaluation rollout.
+
+% \plotimage{\preddir/delays.png}{0.20}{Predictor: detection delay under the same conditions.}
+% \plotimage{\vaedir/delays.png}{0.20}{Conditional VAE: detection delay under the same conditions.}
+
+% Among the 26 frozen-sensor episodes ending in crash/out-of-bounds, a post-onset alarm
+% strictly precedes termination in 26 cases for delta Mahalanobis, 20 for the predictor,
+% and 22 for the VAE. For noise, all three warn before termination in all five such episodes.
+% These are warnings before terminal failure, not proof of detection before an irreversible
+% crash trajectory or of enough time to recover. The environment groups crashes and
+% out-of-bounds terminations together.
+
+\newpage
+\section{Which sensor is broken?}
+% At the predictor's first post-onset alarm, we select the continuous sensor with the
+% largest mean normalized prediction error over its rolling score window.
+% This separate evaluation uses onset 100 and 20 episodes per sensor, with paired seeds
+% starting at 50000. Fault identity and onset are evaluator metadata only.
+
+To also predict which sensor is broken when a monitor is triggered (only in the frozen sensor case), we use the predictor model monitor.
+
+Since it's based on difference of predictions, it's easy to extract which sensor differs the most and predict that sensor as the faulty.
+
+
+\plotimage{\agentdir/predictor/20261209-153425-029775/identification-20261209-155056-095087/classification.png}{0.39}{Sensor identification: 36.4\% accuracy among 107 detected episodes; 13 undetected episodes are excluded.}
+
+
+Overall the accuracy is low (besides "angle"). However, when we examine the confusion matrix, we see that the model mainly confuses
+sensor with their velocity counterpart. This seems natural, since for instance a frozen "vx" sensor can be missclassified
+as "x".
+
+
+\section{Division of work}
+
+We worked together on most of the assignment, then divided only some parts:
+
+\begin{enumerate}
+  \item Richard Schwarz: VAE, Model Predictor
+  \item Mário Hatalčík: Mahalanobis Monitors
+  \item Matej Kováčik: Plots and visualizations
+\end{enumerate}
+
+
+
+% \vfill
+% {\footnotesize\textit{Figure provenance.} All images are unmodified outputs of the project's training, plotting, monitor evaluation
+% and sensor identification scripts. Agent run:
+% \texttt{20261209-141322-472087}; fault evaluation:
+% \texttt{20261209-152140-496586}. The report follows the seven README tasks and
+% condenses \texttt{report.md} and \texttt{src/noisy\_rl/report2.md}.}
+\end{document}

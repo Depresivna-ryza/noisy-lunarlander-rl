@@ -187,6 +187,13 @@ def score_figure(
             )
             if episode.onset <= episode.length:
                 ax.axvspan(episode.onset, episode.length, color="tab:orange", alpha=0.08)  # pyright: ignore[reportUnknownMemberType]
+        if episode.first_alarm is not None:
+            ax.axvline(  # pyright: ignore[reportUnknownMemberType]
+                episode.first_alarm,
+                color="tab:purple",
+                linestyle="--",
+                label="First monitor alarm",
+            )
         label, color, marker = OUTCOME_STYLES[episode.outcome]
         ax.axvline(episode.length, color=color, alpha=0.7, label=label)  # pyright: ignore[reportUnknownMemberType]
         ax.plot(  # pyright: ignore[reportUnknownMemberType]
@@ -205,23 +212,26 @@ def score_figure(
             ylabel="Alarm score",
             xlim=(0, x_max),
         )
-        ax.set_yscale("log")
+        ax.set(yscale="log")
         ax.set_ylim(threshold / scale_factor, threshold * scale_factor)
         if index == 0:
             ax.legend(fontsize=8)  # pyright: ignore[reportUnknownMemberType]
     figure.suptitle(  # pyright: ignore[reportUnknownMemberType]
         f"{episodes[0].condition}: sensor monitor scores\n"
-        "Faults reset each episode; a score above the threshold raises an alarm."
+        "Faults reset each episode; purple dashed line: first monitor alarm."
     )
     return figure
 
 
 def summary_figure(cases: dict[str, list[Episode]]) -> Figure:
-    figure = Figure(figsize=(15, 5), layout="constrained")
+    columns = len(cases)
+    figure = Figure(figsize=(max(15, 5 * columns), 5), layout="constrained")
+    axes: list[Axes] = []
     colors = ["tab:red", "tab:green", "tab:orange", *["tab:blue"] * 4, "tab:gray"]
     for column, (case, episodes) in enumerate(cases.items()):
         counts = metric_counts(episodes)
-        ax = figure.add_subplot(1, 2, column + 1)
+        ax = figure.add_subplot(1, columns, column + 1, sharey=axes[0] if axes else None)
+        axes.append(ax)
         ax.barh(  # pyright: ignore[reportUnknownMemberType]
             [label for label, _, _ in counts],
             [100 * count / total if total else 0 for _, count, total in counts],
@@ -236,18 +246,31 @@ def summary_figure(cases: dict[str, list[Episode]]) -> Figure:
                 fontsize=9,
             )
         ax.set(
-            title=case.capitalize(),
+            title=case.replace("_", " ").capitalize(),
             xlabel="Episodes (%)",
             xlim=(0, 115),
             xticks=[0, 25, 50, 75, 100],
             ylim=(len(counts) - 0.5, -0.5),
         )
+        if columns > 2 and column > 0:
+            ax.tick_params(axis="y", labelleft=False)  # pyright: ignore[reportUnknownMemberType]
     figure.supxlabel(  # pyright: ignore[reportUnknownMemberType]
         "K is measured from fault onset; K-step bars are cumulative. "
         "Pre-onset and post-onset alarms are counted independently.\n"
         "Fault metrics exclude episodes ending before onset. Counts are shown beside each bar.",
         fontsize=9,
     )
+    return figure
+
+
+def summary_sensor_figure(episodes: list[Episode]) -> Figure:
+    figure = summary_figure(
+        {
+            sensor: [row for row in episodes if row.condition in ("healthy", sensor)]
+            for sensor in SENSORS
+        }
+    )
+    figure.suptitle("Frozen sensor: monitor detection metrics")  # pyright: ignore[reportUnknownMemberType]
     return figure
 
 
@@ -340,7 +363,11 @@ def evaluate(monitor: Monitor, agent: Agent, folder: Path) -> Path:
             figure.savefig(output / f"scores_{condition}.png", dpi=140)  # pyright: ignore[reportUnknownMemberType]
             plt.close(figure)
         cases[case] = episodes
-    for name, figure in (("summary", summary_figure(cases)), ("delays", delay_figure(cases))):
+    for name, figure in (
+        ("summary", summary_figure(cases)),
+        ("summary_sensor", summary_sensor_figure(cases["failure"])),
+        ("delays", delay_figure(cases)),
+    ):
         figure.savefig(folder / f"{name}.png", dpi=140)  # pyright: ignore[reportUnknownMemberType]
         plt.close(figure)
     settings = {
