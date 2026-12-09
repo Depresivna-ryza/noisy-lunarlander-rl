@@ -140,14 +140,31 @@ OUTCOME_STYLES = {
 }
 
 
-def score_figure(traces: list[Trace], episodes: list[Episode], threshold: float) -> Figure:
+def score_figure(
+    traces: list[Trace], episodes: list[Episode], threshold: float, max_step: int | None = None
+) -> Figure:
     """One panel per episode; fault markers use episode-local action-step indices."""
     columns = min(4, len(episodes))
     rows = (len(episodes) + columns - 1) // columns
+    if threshold <= 0:
+        raise ValueError("Monitor threshold must be positive for logarithmic score plots.")
+    x_max = max(1, max_step if max_step is not None else max(row.step for row in traces))
     figure = Figure(figsize=(4 * columns, 2.7 * rows), layout="constrained")
     for index, episode in enumerate(episodes):
         ax = figure.add_subplot(rows, columns, index + 1)
         selected = [row for row in traces if row.episode == episode.episode]
+        scale_factor = max(
+            2.0,
+            max(
+                (
+                    max(row.score / threshold, threshold / row.score)
+                    for row in selected
+                    if row.score > 0
+                ),
+                default=1.0,
+            )
+            * 1.1,
+        )
         ax.plot(  # pyright: ignore[reportUnknownMemberType]
             [row.step for row in selected],
             [row.score for row in selected],
@@ -186,8 +203,10 @@ def score_figure(traces: list[Trace], episodes: list[Episode], threshold: float)
             ),
             xlabel="Episode step",
             ylabel="Alarm score",
-            ylim=(0, None),
+            xlim=(0, x_max),
         )
+        ax.set_yscale("log")
+        ax.set_ylim(threshold / scale_factor, threshold * scale_factor)
         if index == 0:
             ax.legend(fontsize=8)  # pyright: ignore[reportUnknownMemberType]
     figure.suptitle(  # pyright: ignore[reportUnknownMemberType]
@@ -294,6 +313,7 @@ def evaluate(monitor: Monitor, agent: Agent, folder: Path) -> Path:
             condition: (traces, episodes)
             for condition, traces, episodes in pool.map(_condition, specifications)
         }
+        max_step = max(row.step for traces, _ in outcomes.values() for row in traces)
     _worker_monitor, _worker_agent = None, None
     folder.mkdir()
     healthy_traces, healthy_episodes = outcomes["healthy"]
@@ -315,6 +335,7 @@ def evaluate(monitor: Monitor, agent: Agent, folder: Path) -> Path:
                 [row for row in traces if row.condition == condition],
                 [row for row in episodes if row.condition == condition],
                 monitor.threshold,
+                max_step,
             )
             figure.savefig(output / f"scores_{condition}.png", dpi=140)  # pyright: ignore[reportUnknownMemberType]
             plt.close(figure)
