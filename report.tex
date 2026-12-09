@@ -37,10 +37,10 @@
 
 
 We implemented a PPO agent for LunarLander. We used Stable Baselines 3 for the implementation along with recommended
-hyperparameters for LunarLander.
+hyperparameters for LunarLander (from RL Zoo).
 
 
-We chose PPO algorithm because it's stable and simple. 
+We chose PPO algorithm because it's stable and simple.
 
 % TODO: noisy training
 
@@ -50,7 +50,7 @@ We chose PPO algorithm because it's stable and simple.
 \plotimage{/home/papek/noisy-rl/runs/training.png}{0.5}{}
 \plotimage{\evaldir/healthy.png}{0.29}{}
 
-An episode is considered a success if the total reward is at least 200. We achieved this reliably with our agent.
+An episode is considered a success if the total reward is at least 200 (based on Gymnasium). We achieved this reliably with our agent.
 
 
 % Landing success follows the environment's terminal landing reward; a total return of 200
@@ -89,7 +89,7 @@ For growing white Gaussian noise,
 \[
  \widetilde o_{t,i}=o_{t,i}+\epsilon_{t,i},\qquad
  \epsilon_{t,i}\sim\mathcal N(0,\sigma_t^2),\qquad
- \sigma_t=g\max(0,t-t_0).
+ \sigma_t=\sigma\max(0,t-t_0).
 \]
 
 For failure, one sensor freezes at its reading at $t_0$.
@@ -104,16 +104,16 @@ This behaviour did not make sense to us, and after a discussion on the seminars,
 
 % The main sweeps sample integer onset uniformly from $[0,400]$, concentrating faults
 % in the landing phase without guaranteeing onset before every episode ends.
-% The plots examine growth rate and onset separately; the monitor experiment uses $g=0.001$.
+% The plots examine growth rate and onset separately; the monitor experiment uses $\sigma=0.001$.
 
 \plotimage{\evaldir/noise_growth_fixed_onset.png}{0.34}{}
 
 
-We needed to set constant $g$ to a reasonable value. To do that, we set the onset of failure to exactly $t_0 = 100$
-and looked at various values of $g$.
+We needed to set constant $\sigma$ to a reasonable value. To do that, we set the onset of failure to exactly $t_0 = 100$
+and looked at various values of $\sigma$.
 
 Both high and low values are not good for this task. Low values don't affect agent and high values degrade 
-it too fast for this task to be interesting. Based on that we chose $g=0.001$ as a sane value and use that throughout our experiments.
+it too fast for this task to be interesting. Based on that we chose $\sigma=0.001$ as a sane value and use that throughout our experiments.
 
 
 
@@ -202,7 +202,7 @@ Our monitors take as input anything that the agent has available (except rewards
 actions, activations of the neural network of the agent.
 
 
-All of our monitor work based on a score, determining how much the Monitor scores the newest observation as an outlier.
+All of our monitor work based on a score, determining how much the monitor scores the newest observation as an outlier.
 
 We then set a threshold above which the monitor is "set-off". Our experiments record the first alarm overall and, separately, the first post-onset alarm used to measure detection delay.
 
@@ -218,7 +218,7 @@ guarantee or prediction about what the monitor's behaviour will be on faulty epi
 
 \subsection{Mahalanobis monitor}
 
-Our first (baseline) monitor, uses mahalanobis distance. This is measured between the received observation and 
+Our first (baseline) monitor uses mahalanobis distance. This is measured between the received observation and 
 statistics measured on the healthy episodes (mean, covariance matrix).
 
 
@@ -290,7 +290,7 @@ Figure above simply compares which frozen sensor is hardest to detect. Overall, 
 
 
 To visualize the score and how it increases on episodes, below is a visualization of how the monitor score increases 
-throughout some episode samples
+throughout episode samples.
 
 
 \plotimage{/home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/noise/scores_noise.png}{1}{}
@@ -333,7 +333,7 @@ has deltas always 0, which is a clear outlier.
 
 % \section{False alarms and fault detection}
 % Evaluation uses 20 episodes per condition, paired seeds starting at 30000,
-% onset in $[0,400]$, and noise growth $g=0.001$.
+% onset in $[0,400]$, and noise growth $\sigma=0.001$.
 % All three monitors alarm in 2/20 healthy episodes; calibration's 5\% target is not a guarantee.
 % \plotimage{\preddir/summary.png}{0.17}{Predictor: post-onset detection in 19/20 noise and 82/120 frozen-sensor episodes.}
 % \plotimage{\vaedir/summary.png}{0.17}{Conditional VAE: post-onset detection in 19/20 noise and 53/120 frozen-sensor episodes.}
@@ -362,10 +362,10 @@ has deltas always 0, which is a clear outlier.
 
 To also predict which sensor is broken when a monitor is triggered (only in the frozen sensor case), we use the predictor model monitor.
 
-Since it's based on normalized prediction errors, we select the sensor with the largest mean normalized squared error over the rolling score window and predict that sensor as the faulty.
+Since it's based on normalized prediction errors, we select the sensor with the largest mean squared error (normalized) and predict that sensor as the faulty.
 
 
-\plotimage{\agentdir/predictor/20261209-153425-029775/identification-20261209-155056-095087/classification.png}{0.39}{Sensor identification: 36.4\% accuracy among 107 detected episodes; 13 undetected episodes are excluded.}
+\plotimage{\agentdir/predictor/20261209-153425-029775/identification-20261209-155056-095087/classification.png}{0.39}{}
 
 
 Overall the accuracy is low (besides "angle"). However, when we examine the confusion matrix, we see that the model mainly confuses
