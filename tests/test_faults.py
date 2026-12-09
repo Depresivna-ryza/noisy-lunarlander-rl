@@ -3,7 +3,7 @@ from typing import Any, cast
 import gymnasium as gym
 import numpy as np
 
-from faults import Observation, SensorFault
+from noisy_rl.faults import Observation, SensorFault
 
 
 class CounterEnv(gym.Env[Observation, int]):

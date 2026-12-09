@@ -17,6 +17,19 @@ dependencies = [
     "wandb>=0.31.2",
 ]
 
+[build-system]
+requires = ["uv_build>=0.12.13,<0.13"]
+build-backend = "uv_build"
+
+[project.scripts]
+train = "noisy_rl.train:main"
+evaluate = "noisy_rl.evaluate:main"
+plot = "noisy_rl.plot:main"
+watch = "noisy_rl.watch:main"
+train-monitor = "noisy_rl.train_monitor:main"
+evaluate-monitor = "noisy_rl.evaluate_monitor:main"
+identify-sensors = "noisy_rl.evaluate_sensor_identification:main"
+
 [tool.uv.sources]
 torch = { index = "pytorch-cu128" }
 
@@ -37,10 +50,9 @@ typeCheckingMode = "strict"
 pythonVersion = "3.12"
 venvPath = "."
 venv = ".venv"
-include = ["*.py", "tests"]
+include = ["src", "tests"]
 reportMissingTypeStubs = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
 

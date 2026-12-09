@@ -942,7 +942,7 @@ wheels = [
 [[package]]
 name = "noisy-rl"
 version = "0.1.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "basedpyright" },
     { name = "gymnasium", extra = ["box2d"] },

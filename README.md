@@ -6,10 +6,10 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run:
 
 ```bash
 uv sync --locked
-uv run python train.py
-uv run python evaluate.py
-uv run python plot.py
-uv run python watch.py
+uv run train
+uv run evaluate
+uv run plot
+uv run watch
 ```
 
 Run these commands individually. Training does not launch evaluation or fault experiments.
@@ -24,11 +24,11 @@ the [uv PyTorch guide](https://docs.astral.sh/uv/guides/integration/pytorch/).
 
 Training uses `DEVICE = "cuda"` and prints the GPU name. LunarLander physics still runs on
 the CPU; the neural network runs on the GPU. **Headless** means no animation window is opened.
-`watch.py` opens that window. Evaluation uses CPU inference for its tiny single-observation
+`src/noisy_rl/watch.py` opens that window. Evaluation uses CPU inference for its tiny single-observation
 batches. PPO's small MLP may also train faster on CPU; change `DEVICE` manually if desired.
 
-To **watch training live**, set `VISUALIZE: int | None = 10` in `train.py`, then run
-`uv run python train.py`. It shows episodes 10, 20, 30, etc., rendering each selected episode
+To **watch training live**, set `VISUALIZE: int | None = 10` in `src/noisy_rl/train.py`, then run
+`uv run train`. It shows episodes 10, 20, 30, etc., rendering each selected episode
 at animation speed. Use `1` to show every episode or `None` to disable visualization.
 Episode numbering starts at 1 for each training run, including resumed runs.
 Skipped episodes run without rendering; the window is blank between selected episodes.
@@ -42,11 +42,21 @@ GPU training works in either mode.
 After saving an agent, run these separately:
 
 ```bash
-uv run python train_monitor.py
-uv run python evaluate_monitor.py
+uv run train-monitor
+uv run evaluate-monitor
+
+# Or select a monitor type and a saved run explicitly:
+uv run train-monitor history-mahalanobis
+uv run evaluate-monitor runs/<agent-timestamp>/history-mahalanobis/<monitor-timestamp>
 ```
 
-`train_monitor.py` uses `MONITOR = PredictorMonitor()` by default. Replace it with
+Both commands take one optional positional argument. Training accepts `mahalanobis`,
+`history-mahalanobis`, `delta-mahalanobis`, `layer-mahalanobis`, `predictor`, or `vae`,
+using that implementation's default configuration. Evaluation accepts a saved monitor
+run folder. Use `--help` for usage. Omit the arguments to use the configured training
+monitor or the latest saved monitor for evaluation.
+
+`src/noisy_rl/train_monitor.py` uses `MONITOR = PredictorMonitor()` by default. Replace it with
 `MahalanobisMonitor()`, `HistoryMahalanobisMonitor(window=2)`,
 `DeltaMahalanobisMonitor(window=15)`, `LayerMahalanobisMonitor(site="pi_vf")`, or
 `VAEMonitor()`, importing the class from its module. All six train using only healthy
@@ -61,9 +71,9 @@ accept these selections directly:
 
 ```python
 from pathlib import Path
-from evaluate_monitor import evaluate_saved
-from history_mahalanobis import HistoryMahalanobisMonitor
-from train_monitor import train
+from noisy_rl.evaluate_monitor import evaluate_saved
+from noisy_rl.monitors.history_mahalanobis import HistoryMahalanobisMonitor
+from noisy_rl.train_monitor import train
 
 agent = Path("runs/<agent-timestamp>/agent.zip")
 folder = train(agent, HistoryMahalanobisMonitor(window=5))
@@ -75,7 +85,7 @@ the correct implementation. Each monitor owns its checkpoint format and training
 the scripts do not inspect file extensions. The layer monitor uses the supplied agent's
 network to score observations. Old monitor formats are unsupported; retrain them.
 
-`predictor.py` contains a deterministic next-observation predictor. A two-layer MLP (128 ReLU units per layer)
+`src/noisy_rl/monitors/predictor.py` contains a deterministic next-observation predictor. A two-layer MLP (128 ReLU units per layer)
 takes 16 past observations, including both leg-contact flags, and 16 one-hot actions.
 The last action leads to the target observation, which never enters its own prediction
 input. The output is all eight next-observation readings. Training minimizes standardized
@@ -90,7 +100,7 @@ the first prediction is scored after action 16. History resets each episode. Rec
 observations always enter subsequent history, even after an alarm. Sustained faults may
 become predictable and stop raising alarms; detection performance requires evaluation.
 
-`vae.py` contains the complete VAE monitor, including collection, fitting, calibration,
+`src/noisy_rl/monitors/vae.py` contains the complete VAE monitor, including collection, fitting, calibration,
 and checkpoint persistence. Configure it with `VAEMonitor(VAEConfig(...))`.
 The conditional VAE reconstructs windows of 16 observations of the six continuous sensors,
 conditioned on the 15 connecting one-hot actions. Leg contacts are excluded. Its score is
@@ -115,7 +125,7 @@ monitor run.
 
 ## Sensor identification
 
-Run `uv run python evaluate_sensor_identification.py` to test which frozen sensor the
+Run `uv run identify-sensors` to test which frozen sensor the
 predictor identifies when it raises an alarm. The script selects the latest predictor
 run for `MODEL`, or the explicit `MONITOR` run folder. Defaults are 20 complete episodes
 per sensor, paired seeds starting at 50000, and fault onset at step 100.
@@ -131,7 +141,7 @@ recorded separately; episodes without a post-onset alarm are excluded from class
 There is one evaluation: **identification accuracy among detected faults**. Per-sensor
 accuracy is correct guesses divided by detected episodes for that true sensor. Sensors
 with no detected episodes show N/A. Missed faults do not enter any accuracy denominator
-or confusion-matrix cell. Use `evaluate_monitor.py` to evaluate missed faults and healthy
+or confusion-matrix cell. Use `src/noisy_rl/evaluate_monitor.py` to evaluate missed faults and healthy
 false alarms separately.
 
 Outputs are saved beside the checkpoint under `identification-*/`:
@@ -153,41 +163,61 @@ Authenticate once, then train:
 
 ```bash
 uv run wandb login
-uv run python train.py
+uv run train
 ```
 
-Set `WANDB_PROJECT` and optionally `WANDB_ENTITY` in `train.py` to choose the destination.
+Set `WANDB_PROJECT` and optionally `WANDB_ENTITY` in `src/noisy_rl/train.py` to choose the destination.
 Each training invocation, including checkpoint continuation, creates a separate W&B run
 named after its local folder; the checkpoint path is recorded in the configuration.
 
-To train without a connection, use `WANDB_MODE=offline uv run python train.py`, then upload
+To train without a connection, use `WANDB_MODE=offline uv run train`, then upload
 with `uv run wandb sync runs/<timestamp>/wandb/offline-run-*` when connected.
-Use `WANDB_MODE=disabled uv run python train.py` to disable W&B tracking and uploads.
+Use `WANDB_MODE=disabled uv run train` to disable W&B tracking and uploads.
 
 ## Files and configuration
 
-Edit constants at the top of each script; there is no command-line argument parsing.
+Source code lives in `src/noisy_rl/`. The `monitors/` subpackage contains only the six
+monitor implementations; the shared protocol, trajectory helpers, and workflows stay
+at the package root. Tests and research notes stay in `tests/` and `docs/`, and generated
+experiments stay under the repository-root `runs/` directory.
+
+Configure workflows through module-level constants. The monitor training and evaluation
+commands also accept the optional positional arguments described above.
+`uv sync --locked` installs the package in editable mode, so source edits are picked up
+by the commands immediately. `[project.scripts]` in `pyproject.toml` defines:
+
+| Command | Workflow module |
+| --- | --- |
+| `uv run train` | `noisy_rl.train` |
+| `uv run evaluate` | `noisy_rl.evaluate` |
+| `uv run plot` | `noisy_rl.plot` |
+| `uv run watch` | `noisy_rl.watch` |
+| `uv run train-monitor` | `noisy_rl.train_monitor` |
+| `uv run evaluate-monitor` | `noisy_rl.evaluate_monitor` |
+| `uv run identify-sensors` | `noisy_rl.evaluate_sensor_identification` |
+
+You can also run workflows as modules, for example `uv run python -m noisy_rl.train`.
 
 | File | Responsibility |
 | --- | --- |
-| `agent.py` | PPO construction, hyperparameters, loading, deterministic actions, model paths |
-| `train.py` | Training budget, GPU, seed, number of environments, optional checkpoint |
-| `faults.py` | LunarLander creation and episode-local noise/frozen-sensor wrapper |
-| `evaluate.py` | All six evaluation experiments; episode CSVs |
-| `plot.py` | Six separate experiment plots |
-| `watch.py` | Watch a saved agent in a window |
+| `src/noisy_rl/agent.py` | PPO construction, hyperparameters, loading, deterministic actions, model paths |
+| `src/noisy_rl/train.py` | Training budget, GPU, seed, number of environments, optional checkpoint |
+| `src/noisy_rl/faults.py` | LunarLander creation and episode-local noise/frozen-sensor wrapper |
+| `src/noisy_rl/evaluate.py` | All six evaluation experiments; episode CSVs |
+| `src/noisy_rl/plot.py` | Six separate experiment plots |
+| `src/noisy_rl/watch.py` | Watch a saved agent in a window |
 | `tests/test_faults.py` | Focused checks for timing, episode resets, seeding, and observations |
 
 Functions and concrete types keep the flow explicit. Monitor behavior and persistence live
-in each implementation, with a shared name-to-class lookup in `monitor.py`. Algorithm-specific
-creation/loading lives in `agent.py`; when swapping algorithms, update that file and the PPO
-settings recorded in `train.py`. Errors propagate normally.
+in each implementation, with a shared name-to-class lookup in `src/noisy_rl/monitor.py`. Algorithm-specific
+creation/loading lives in `src/noisy_rl/agent.py`; when swapping algorithms, update that file and the PPO
+settings recorded in `src/noisy_rl/train.py`. Errors propagate normally.
 
 Training saves `runs/<timestamp>/agent.zip`, `settings.json`, `progress.csv`, and per-environment
 episode logs. Evaluation saves a timestamped subfolder alongside its chosen agent, containing
 `episodes.csv` and evaluation settings. Plotting adds seven PNGs: one per experiment and a pooled fault summary. `runs/` is gitignored.
 
-By default training creates a fresh agent. To continue training, set `CHECKPOINT` in `train.py`
+By default training creates a fresh agent. To continue training, set `CHECKPOINT` in `src/noisy_rl/train.py`
 to a `Path` pointing at an existing `agent.zip`. `TOTAL_STEPS` is then an additional budget,
 and the result goes into a new timestamped folder. This restores PPO and optimizer state;
 it starts fresh simulator episodes rather than reproducing the exact interrupted trajectory.
@@ -197,15 +227,15 @@ constant to select another agent. The functions also accept a filename as a Pyth
 
 ```python
 from pathlib import Path
-from evaluate import evaluate
-from train import train
+from noisy_rl.evaluate import evaluate
+from noisy_rl.train import train
 
 evaluate(Path("runs/<timestamp>/agent.zip"))
 train(Path("runs/<timestamp>/agent.zip"))
 ```
 
-To plot an older evaluation, set `RESULTS` in `plot.py` or call `plot(path)` with its CSV path.
-Every evaluation runs all six experiments; `plot.py` writes a separate file for each:
+To plot an older evaluation, set `RESULTS` in `src/noisy_rl/plot.py` or call `plot(path)` with its CSV path.
+Every evaluation runs all six experiments; `src/noisy_rl/plot.py` writes a separate file for each:
 
 | Experiment | Plot file | Comparison |
 | --- | --- | --- |
@@ -239,8 +269,8 @@ summary. Plotting expects the new CSV schema; rerun evaluation for older results
 ## Fault experiments
 
 Edit `EPISODES`, `GROWTH_RATES`, `NOISE_LEVELS`, `ONSET_RANGES`, and `GROWTH_RATE` in
-`evaluate.py` to adjust the sweeps. All six experiments always run, using one saved agent.
-Set `PINK_NOISE = True` in `evaluate.py` to use correlated pink sensor noise in all noise
+`src/noisy_rl/evaluate.py` to adjust the sweeps. All six experiments always run, using one saved agent.
+Set `PINK_NOISE = True` in `src/noisy_rl/evaluate.py` to use correlated pink sensor noise in all noise
 experiments; the default `False` keeps the existing independent white noise. The episode CSV
 records the selected mode in its `pink_noise` column and `settings.json` records it globally.
 Each condition uses the same environment/fault episode seed list and deterministic actions.

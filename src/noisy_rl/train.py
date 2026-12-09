@@ -1,4 +1,4 @@
-"""Edit these constants, then run `uv run python train.py`."""
+"""Edit these constants, then run `uv run train`."""
 
 import json
 from datetime import datetime
@@ -14,8 +14,8 @@ from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.logger import configure
 from stable_baselines3.common.vec_env import VecEnv
 
-from agent import ALGORITHM, RUNS, load_agent, new_agent
-from faults import make_lander
+from noisy_rl.agent import ALGORITHM, RUNS, load_agent, new_agent
+from noisy_rl.faults import make_lander
 
 SEED = 42
 DEVICE: str = "cpu"
@@ -128,5 +128,9 @@ def get_render_callback(every: int, env: VecEnv) -> Any:
     return render_training
 
 
-if __name__ == "__main__":
+def main() -> None:
     train()
+
+
+if __name__ == "__main__":
+    main()

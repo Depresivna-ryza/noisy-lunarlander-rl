@@ -4,8 +4,8 @@ from pathlib import Path
 
 import torch
 
-from agent import choose_action, load_agent
-from faults import SensorFault, make_lander
+from noisy_rl.agent import choose_action, load_agent
+from noisy_rl.faults import SensorFault, make_lander
 
 MODEL: Path | None = None
 EPISODES = 3
@@ -47,9 +47,13 @@ def watch_fault(sensor_fault: SensorFault, path: Path | None = MODEL) -> None:
     env.close()
 
 
-if __name__ == "__main__":
+def main() -> None:
     # watch()
     watch_fault(
         # SensorFault(make_lander(render_mode="human"), "failure", onset_range=(100, 100), sensor=2)
         SensorFault(make_lander(), "noise", onset_range=(0, 400), growth_rate=0.001)
     )
+
+
+if __name__ == "__main__":
+    main()

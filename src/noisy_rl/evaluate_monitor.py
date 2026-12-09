@@ -3,6 +3,7 @@
 import csv
 import json
 import os
+from argparse import ArgumentParser
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
@@ -19,9 +20,9 @@ import matplotlib.pyplot as plt
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
-from agent import Agent, choose_action, load_agent, model_path
-from faults import SENSORS, Fault, SensorFault, make_lander
-from monitor import Monitor, latest_monitor
+from noisy_rl.agent import Agent, choose_action, load_agent, model_path
+from noisy_rl.faults import SENSORS, Fault, SensorFault, make_lander
+from noisy_rl.monitor import Monitor, latest_monitor
 
 MODEL: Path | None = None
 MONITOR: Path | None = None
@@ -350,5 +351,14 @@ def evaluate_saved(path: Path | None = MODEL, monitor_path: Path | None = MONITO
     return evaluate(monitor, agent, folder)
 
 
+def main() -> None:
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "monitor", nargs="?", type=Path, default=MONITOR, help="Saved monitor folder"
+    )
+    args = parser.parse_args()
+    evaluate_saved(monitor_path=args.monitor)
+
+
 if __name__ == "__main__":
-    evaluate_saved()
+    main()

@@ -9,10 +9,10 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
-from agent import Agent
-from faults import Observation
-from monitor import Monitor, Prediction
-from trajectories import Trajectory, healthy_episodes
+from noisy_rl.agent import Agent
+from noisy_rl.faults import Observation
+from noisy_rl.monitor import Monitor, Prediction
+from noisy_rl.trajectories import Trajectory, healthy_episodes
 
 
 @dataclass(frozen=True)

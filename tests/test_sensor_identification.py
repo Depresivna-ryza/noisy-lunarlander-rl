@@ -11,12 +11,17 @@ import pytest
 import torch
 from matplotlib.patches import Rectangle
 
-import evaluate_sensor_identification as identification
-from agent import Agent
-from evaluate_sensor_identification import Episode, classification_metrics, identify, report_figure
-from faults import SENSORS, Observation
-from monitor import Prediction
-from predictor import PredictorConfig, PredictorMonitor
+from noisy_rl import evaluate_sensor_identification as identification
+from noisy_rl.agent import Agent
+from noisy_rl.evaluate_sensor_identification import (
+    Episode,
+    classification_metrics,
+    identify,
+    report_figure,
+)
+from noisy_rl.faults import SENSORS, Observation
+from noisy_rl.monitor import Prediction
+from noisy_rl.monitors.predictor import PredictorConfig, PredictorMonitor
 
 
 def fitted_monitor() -> PredictorMonitor:

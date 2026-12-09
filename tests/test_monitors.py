@@ -9,13 +9,19 @@ import gymnasium as gym
 import numpy as np
 import pytest
 
-import evaluate_monitor
-import mahalanobis
-from agent import Agent
-from evaluate_monitor import OUTCOME_STYLES, Outcome, Trace, score_figure, summarize_episode
-from faults import SENSORS, Observation, SensorFault
-from mahalanobis import MahalanobisMonitor
-from monitor import Monitor, Prediction
+from noisy_rl import evaluate_monitor
+from noisy_rl.agent import Agent
+from noisy_rl.evaluate_monitor import (
+    OUTCOME_STYLES,
+    Outcome,
+    Trace,
+    score_figure,
+    summarize_episode,
+)
+from noisy_rl.faults import SENSORS, Observation, SensorFault
+from noisy_rl.monitor import Monitor, Prediction
+from noisy_rl.monitors import mahalanobis
+from noisy_rl.monitors.mahalanobis import MahalanobisMonitor
 
 
 def fitted_monitor() -> MahalanobisMonitor:

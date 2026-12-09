@@ -8,9 +8,9 @@ import gymnasium as gym
 import numpy as np
 import pytest
 
-import evaluate
-from faults import SENSORS, Observation
-from plot import EXPERIMENTS
+from noisy_rl import evaluate
+from noisy_rl.faults import SENSORS, Observation
+from noisy_rl.plot import EXPERIMENTS
 
 
 class ShortEpisode(gym.Env[Observation, int]):

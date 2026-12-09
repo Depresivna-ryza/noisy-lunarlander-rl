@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, Protocol, cast
 
-from agent import Agent
-from faults import Observation
+from noisy_rl.agent import Agent
+from noisy_rl.faults import Observation
 
 
 @dataclass(frozen=True)
@@ -47,25 +47,7 @@ class Monitor(Protocol):
     @staticmethod
     def load(folder: Path, agent: Agent | None = None) -> "Monitor":
         """Instantiate the saved monitor using its recorded name."""
-        # Import here because the implementations inherit this protocol.
-        from delta_mahalanobis import DeltaMahalanobisMonitor
-        from history_mahalanobis import HistoryMahalanobisMonitor
-        from layer_mahalanobis import LayerMahalanobisMonitor
-        from mahalanobis import MahalanobisMonitor
-        from predictor import PredictorMonitor
-        from vae import VAEMonitor
-
-        monitors: dict[str, type[Monitor]] = {
-            monitor.name: monitor
-            for monitor in (
-                MahalanobisMonitor,
-                HistoryMahalanobisMonitor,
-                DeltaMahalanobisMonitor,
-                LayerMahalanobisMonitor,
-                PredictorMonitor,
-                VAEMonitor,
-            )
-        }
+        monitors = monitor_types()
         settings = cast(dict[str, object], json.loads((folder / "settings.json").read_text()))
         name = settings["monitor"]
         if not isinstance(name, str) or name not in monitors:
@@ -76,6 +58,29 @@ class Monitor(Protocol):
 
     @classmethod
     def _load(cls, folder: Path, agent: Agent | None = None) -> "Monitor": ...
+
+
+def monitor_types() -> dict[str, type[Monitor]]:
+    """Return the supported monitor implementations by name."""
+    # Import lazily because the implementations inherit Monitor.
+    from noisy_rl.monitors.delta_mahalanobis import DeltaMahalanobisMonitor
+    from noisy_rl.monitors.history_mahalanobis import HistoryMahalanobisMonitor
+    from noisy_rl.monitors.layer_mahalanobis import LayerMahalanobisMonitor
+    from noisy_rl.monitors.mahalanobis import MahalanobisMonitor
+    from noisy_rl.monitors.predictor import PredictorMonitor
+    from noisy_rl.monitors.vae import VAEMonitor
+
+    return {
+        monitor.name: monitor
+        for monitor in (
+            MahalanobisMonitor,
+            HistoryMahalanobisMonitor,
+            DeltaMahalanobisMonitor,
+            LayerMahalanobisMonitor,
+            PredictorMonitor,
+            VAEMonitor,
+        )
+    }
 
 
 def latest_monitor(agent_folder: Path, name: str = "*") -> Path:

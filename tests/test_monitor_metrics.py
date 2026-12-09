@@ -5,7 +5,7 @@ from typing import cast
 import numpy as np
 from matplotlib.patches import Rectangle
 
-from evaluate_monitor import (
+from noisy_rl.evaluate_monitor import (
     Episode,
     Trace,
     delay_figure,

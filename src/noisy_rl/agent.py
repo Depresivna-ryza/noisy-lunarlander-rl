@@ -6,9 +6,9 @@ import numpy as np
 from stable_baselines3 import PPO
 from stable_baselines3.common.vec_env import VecEnv
 
-from faults import Observation
+from noisy_rl.faults import Observation
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 RUNS = ROOT / "runs"
 ALGORITHM = PPO
 type Agent = PPO

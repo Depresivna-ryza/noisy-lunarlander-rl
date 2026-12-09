@@ -14,11 +14,11 @@ import matplotlib.pyplot as plt
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
-from agent import Agent, choose_action, load_agent, model_path
-from faults import SENSORS, SensorFault, make_lander
-from monitor import Monitor, latest_monitor
-from predictor import PredictorMonitor
-from trajectories import Trajectory
+from noisy_rl.agent import Agent, choose_action, load_agent, model_path
+from noisy_rl.faults import SENSORS, SensorFault, make_lander
+from noisy_rl.monitor import Monitor, latest_monitor
+from noisy_rl.monitors.predictor import PredictorMonitor
+from noisy_rl.trajectories import Trajectory
 
 MODEL: Path | None = None
 MONITOR: Path | None = None
@@ -255,5 +255,9 @@ def evaluate_saved(path: Path | None = MODEL, monitor_path: Path | None = MONITO
     return evaluate(monitor, agent, folder)
 
 
-if __name__ == "__main__":
+def main() -> None:
     evaluate_saved()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,10 +1,9 @@
-"""Mahalanobis distance on a window of the last WINDOW observations.
+"""Mahalanobis distance on a window of the last WINDOW observation increments.
 
-This is the observation-only Mahalanobis monitor with history: the feature stacks
-the last WINDOW six-sensor observations in time order. The joint Gaussian models
-how the sensors normally move together, so a frozen sensor that disagrees with the
-others, or a noisy sensor's inflated step-to-step change, becomes an unusual
-window rather than just an unusual single state.
+A frozen sensor keeps its value constant while the other five keep moving, so the
+step-to-step increments expose the failure much earlier than the raw levels do. The
+feature stacks the last WINDOW six-sensor increments; the joint Gaussian models
+healthy dynamics, and the threshold is calibrated from healthy episode maxima.
 """
 
 from collections import deque
@@ -14,9 +13,10 @@ from typing import cast
 import numpy as np
 from numpy.typing import NDArray
 
-from agent import Agent
-from faults import Observation
-from mahalanobis import (
+from noisy_rl.agent import Agent
+from noisy_rl.faults import Observation
+from noisy_rl.monitor import Monitor, Prediction
+from noisy_rl.monitors.mahalanobis import (
     CALIBRATION_EPISODES,
     CALIBRATION_SEED,
     COVARIANCE_REGULARIZATION,
@@ -25,10 +25,9 @@ from mahalanobis import (
     TRAIN_SEED,
     healthy_episodes,
 )
-from monitor import Monitor, Prediction
 
-WINDOW = 2
-FEATURE = "levels"
+WINDOW = 15
+FEATURE = "increments"
 
 type Matrix = NDArray[np.float64]
 
@@ -51,15 +50,15 @@ def mahalanobis(features: Matrix, mean: Matrix, scale: Matrix, precision: Matrix
     return np.sqrt(np.maximum(squared, 0.0))
 
 
-class HistoryMahalanobisMonitor(Monitor):
-    """Mahalanobis distance on the last WINDOW six-sensor observations.
+class DeltaMahalanobisMonitor(Monitor):
+    """Mahalanobis distance on the last WINDOW six-sensor observation increments.
 
-    reset() has no history yet, and the first WINDOW - 1 steps stay unscored, so
-    their prediction is score 0 without an alarm. Scores are distances, not
-    squared distances or probabilities.
+    reset() has no history yet, and the first WINDOW steps stay unscored, so their
+    prediction is score 0 without an alarm. Scores are distances, not squared
+    distances or probabilities.
     """
 
-    name = "history-mahalanobis"
+    name = "delta-mahalanobis"
 
     mean: Matrix
     scale: Matrix
@@ -67,6 +66,7 @@ class HistoryMahalanobisMonitor(Monitor):
     threshold: float
     window: int
     prediction: Prediction
+    previous: Matrix
     buffer: deque[Matrix]
 
     def __init__(self, window: int = WINDOW) -> None:
@@ -75,15 +75,16 @@ class HistoryMahalanobisMonitor(Monitor):
         self.window = window
 
     def windows(self, episodes: list[Matrix]) -> Matrix:
-        """All within-episode windows of WINDOW consecutive observations."""
+        """All within-episode windows of WINDOW consecutive observation increments."""
         blocks: list[Matrix] = []
         for observations in episodes:
-            count = len(observations) - self.window + 1
+            increments = np.diff(observations, axis=0)
+            count = len(increments) - self.window + 1
             if count <= 0:
                 continue
             blocks.append(
                 np.concatenate(
-                    [observations[index : index + count] for index in range(self.window)],
+                    [increments[index : index + count] for index in range(self.window)],
                     axis=1,
                 )
             )
@@ -108,12 +109,15 @@ class HistoryMahalanobisMonitor(Monitor):
         self.prediction = Prediction(0.0, False)
 
     def reset(self, observation: Observation) -> Prediction:
-        self.buffer = deque([np.asarray(observation[:6], dtype=np.float64)], maxlen=self.window)
+        self.previous = np.asarray(observation[:6], dtype=np.float64)
+        self.buffer = deque(maxlen=self.window)
         self.prediction = Prediction(0.0, False)
         return self.prediction
 
     def step(self, action: int, observation: Observation) -> Prediction:
-        self.buffer.append(np.asarray(observation[:6], dtype=np.float64))
+        current = np.asarray(observation[:6], dtype=np.float64)
+        self.buffer.append(current - self.previous)
+        self.previous = current
         if len(self.buffer) < self.window:
             self.prediction = Prediction(0.0, False)
             return self.prediction
@@ -126,7 +130,7 @@ class HistoryMahalanobisMonitor(Monitor):
     def settings(self) -> dict[str, object]:
         return {
             "window": self.window,
-            "features": f"observation[:6], {self.window} consecutive observations",
+            "features": f"observation[:6] increments, {self.window} deltas",
             "calibration_unit": "healthy_episode_maximum",
             "train_episodes": TRAIN_EPISODES,
             "calibration_episodes": CALIBRATION_EPISODES,
@@ -150,7 +154,7 @@ class HistoryMahalanobisMonitor(Monitor):
         )
 
     @classmethod
-    def _load(cls, folder: Path, agent: Agent | None = None) -> "HistoryMahalanobisMonitor":
+    def _load(cls, folder: Path, agent: Agent | None = None) -> "DeltaMahalanobisMonitor":
         path = folder / "monitor.npz"
         monitor = cls()
         with np.load(path, allow_pickle=False) as data:

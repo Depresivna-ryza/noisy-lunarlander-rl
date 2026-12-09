@@ -9,16 +9,16 @@ import numpy as np
 import pytest
 import torch
 
-import evaluate_monitor
-import layer_mahalanobis
-from agent import Agent
-from delta_mahalanobis import DeltaMahalanobisMonitor
-from history_mahalanobis import HistoryMahalanobisMonitor
-from layer_mahalanobis import LayerMahalanobisMonitor
-from mahalanobis import MahalanobisMonitor
-from monitor import Monitor, latest_monitor
-from predictor import PredictorConfig, PredictorMonitor
-from vae import VAEConfig, VAEMonitor
+from noisy_rl import evaluate_monitor
+from noisy_rl.agent import Agent
+from noisy_rl.monitor import Monitor, latest_monitor
+from noisy_rl.monitors import layer_mahalanobis
+from noisy_rl.monitors.delta_mahalanobis import DeltaMahalanobisMonitor
+from noisy_rl.monitors.history_mahalanobis import HistoryMahalanobisMonitor
+from noisy_rl.monitors.layer_mahalanobis import LayerMahalanobisMonitor
+from noisy_rl.monitors.mahalanobis import MahalanobisMonitor
+from noisy_rl.monitors.predictor import PredictorConfig, PredictorMonitor
+from noisy_rl.monitors.vae import VAEConfig, VAEMonitor
 
 
 @pytest.mark.parametrize(

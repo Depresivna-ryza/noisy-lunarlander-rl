@@ -9,8 +9,8 @@ from statistics import mean, stdev
 
 import torch
 
-from agent import Agent, choose_action, load_agent, model_path
-from faults import SENSORS, SensorFault, make_lander
+from noisy_rl.agent import Agent, choose_action, load_agent, model_path
+from noisy_rl.faults import SENSORS, SensorFault, make_lander
 
 MODEL: Path | None = None
 SEED = 1000
@@ -188,5 +188,9 @@ def evaluate(path: Path | None = MODEL) -> Path:
     return output
 
 
-if __name__ == "__main__":
+def main() -> None:
     evaluate()
+
+
+if __name__ == "__main__":
+    main()

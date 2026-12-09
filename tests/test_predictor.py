@@ -9,12 +9,12 @@ import numpy as np
 import pytest
 import torch
 
-import predictor
-import train_monitor
-from agent import Agent
-from monitor import Monitor, Prediction
-from predictor import NextObservationPredictor, PredictorConfig, PredictorMonitor
-from trajectories import Trajectory
+from noisy_rl import train_monitor
+from noisy_rl.agent import Agent
+from noisy_rl.monitor import Monitor, Prediction
+from noisy_rl.monitors import predictor
+from noisy_rl.monitors.predictor import NextObservationPredictor, PredictorConfig, PredictorMonitor
+from noisy_rl.trajectories import Trajectory
 
 
 def fitted_monitor(window_size: int = 3, score_window: int = 1) -> PredictorMonitor:

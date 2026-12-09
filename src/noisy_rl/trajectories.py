@@ -4,8 +4,8 @@ import numpy as np
 import torch
 from torch import Tensor
 
-from agent import Agent, choose_action
-from faults import make_lander
+from noisy_rl.agent import Agent, choose_action
+from noisy_rl.faults import make_lander
 
 type Trajectory = tuple[Tensor, Tensor]  # Observations [T, 8], connecting actions [T - 1].
 

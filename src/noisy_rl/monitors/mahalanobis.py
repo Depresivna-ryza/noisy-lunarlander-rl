@@ -6,9 +6,9 @@ from typing import cast
 import numpy as np
 from numpy.typing import NDArray
 
-from agent import Agent, choose_action
-from faults import Observation, make_lander
-from monitor import Monitor, Prediction
+from noisy_rl.agent import Agent, choose_action
+from noisy_rl.faults import Observation, make_lander
+from noisy_rl.monitor import Monitor, Prediction
 
 TRAIN_EPISODES = 1000
 CALIBRATION_EPISODES = 200

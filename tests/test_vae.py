@@ -8,12 +8,12 @@ import numpy as np
 import pytest
 import torch
 
-import trajectories
-import vae
-from agent import Agent
-from monitor import Monitor, Prediction
-from trajectories import Trajectory
-from vae import ConditionalVAE, VAEConfig, VAEMonitor
+from noisy_rl import trajectories
+from noisy_rl.agent import Agent
+from noisy_rl.monitor import Monitor, Prediction
+from noisy_rl.monitors import vae
+from noisy_rl.monitors.vae import ConditionalVAE, VAEConfig, VAEMonitor
+from noisy_rl.trajectories import Trajectory
 
 
 def fitted_monitor() -> VAEMonitor:

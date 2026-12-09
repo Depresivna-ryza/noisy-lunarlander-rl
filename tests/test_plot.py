@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 from matplotlib.axes import Axes
 
-from faults import SENSORS
-from plot import (
+from noisy_rl.faults import SENSORS
+from noisy_rl.plot import (
     EXPERIMENTS,
     Row,
     align_return_axes,
@@ -157,7 +157,7 @@ def test_comparison_describes_recorded_onset_range(experiment: str) -> None:
 
 def test_onset_plot_includes_episodes_ending_before_fault() -> None:
     rows = [row for row in sample_rows() if row["experiment"] == "failure_onset"]
-    with patch("plot.score_summary", wraps=score_summary) as summaries:
+    with patch("noisy_rl.plot.score_summary", wraps=score_summary) as summaries:
         figure = comparison_figure("failure_onset", rows, healthy=150)
     assert sum(len(call.args[0]) for call in summaries.call_args_list) == len(rows)
     assert [text.get_text().split("\n")[1] for text in figure.axes[0].get_xticklabels()] == [

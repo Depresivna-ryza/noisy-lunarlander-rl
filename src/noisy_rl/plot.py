@@ -10,8 +10,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.figure import Figure
 
-from agent import model_path
-from faults import SENSORS
+from noisy_rl.agent import model_path
+from noisy_rl.faults import SENSORS
 
 RESULTS: Path | None = None
 BLUE = "#0072B2"
@@ -329,5 +329,9 @@ def plot(path: Path | None = RESULTS) -> list[Path]:
     return outputs
 
 
-if __name__ == "__main__":
+def main() -> None:
     plot()
+
+
+if __name__ == "__main__":
+    main()
