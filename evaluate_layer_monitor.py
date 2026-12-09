@@ -22,7 +22,10 @@ def evaluate_saved(path: Path | None = MODEL, monitor_path: Path | None = MONITO
     torch.set_num_threads(1)
     path = model_path(path)
     if monitor_path is None:
-        monitor_path = sorted(path.parent.glob("layer-monitor-*/monitor.npz"))[-1]
+        monitor_path = max(
+            path.parent.glob("layer-monitor-*/monitor.npz"),
+            key=lambda candidate: candidate.stat().st_mtime,
+        )
     agent = load_agent(path)
     monitor = LayerMahalanobisMonitor.load(monitor_path)
     monitor.agent = agent

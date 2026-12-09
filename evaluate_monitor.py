@@ -1,18 +1,14 @@
-"""Evaluate monitors through their observation/action interface and plot alarms.
-
-Noise and frozen-sensor experiments have separate outputs, sharing a healthy baseline.
-Fault metadata is used only for evaluation, never passed to the monitor.
-"""
+"""Evaluate a saved monitor on healthy sensors, growing noise, and frozen sensors."""
 
 import csv
 import json
 import os
+from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from multiprocessing import get_context
 from pathlib import Path
-from statistics import mean
 from typing import Literal
 
 import matplotlib
@@ -20,12 +16,14 @@ import torch
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
 from agent import Agent, choose_action, load_agent, model_path
 from faults import SENSORS, Fault, SensorFault, make_lander
 from mahalanobis import MahalanobisMonitor
 from monitor import Monitor
+from vae import VAEMonitor
 
 MODEL: Path | None = None
 MONITOR: Path | None = None
@@ -38,12 +36,8 @@ WORKERS = min(8, os.cpu_count() or 1)
 _worker_monitor: Monitor | None = None
 _worker_agent: Agent | None = None
 
+
 type Outcome = Literal["landed", "crash_or_outside", "timeout"]
-OUTCOME_STYLES = {
-    "landed": ("Landed (rest)", "tab:green", "o"),
-    "crash_or_outside": ("Crash / out of bounds", "tab:red", "x"),
-    "timeout": ("Time limit", "tab:gray", "s"),
-}
 
 
 @dataclass(frozen=True)
@@ -64,53 +58,46 @@ class Episode:
     length: int
     outcome: Outcome
     onset: int | None
-    sensor: int | None
     first_alarm: int | None
-    first_detection: int | None
     detection_delay: int | None
-    healthy_steps: int
-    false_alarm_steps: int
-    alarm_steps: int
 
 
-@dataclass(frozen=True)
-class Summary:
-    condition: str
-    episodes: int
-    healthy_steps: int
-    false_alarm_steps: int
-    false_alarm_step_rate: float
-    episodes_with_false_alarms: int
-    exposed_episodes: int
-    detected_episodes: int
-    detection_rate: float | None
-    mean_detection_delay: float | None
-
-
-def summarize_episode(
-    traces: list[Trace], onset: int | None, sensor: int | None, outcome: Outcome
-) -> Episode:
+def summarize_episode(traces: list[Trace], onset: int | None, outcome: Outcome) -> Episode:
     alarms = [row.step for row in traces if row.alarm]
-    detections = [step for step in alarms if onset is not None and step >= onset]
-    healthy = [row for row in traces if onset is None or row.step < onset]
-    first_detection = detections[0] if detections else None
+    delay = next((step - onset for step in alarms if onset is not None and step >= onset), None)
     return Episode(
-        condition=traces[0].condition,
-        episode=traces[0].episode,
-        seed=traces[0].seed,
-        length=traces[-1].step,
-        outcome=outcome,
-        onset=onset,
-        sensor=sensor,
-        first_alarm=alarms[0] if alarms else None,
-        first_detection=first_detection,
-        detection_delay=(
-            first_detection - onset if first_detection is not None and onset is not None else None
-        ),
-        healthy_steps=len(healthy),
-        false_alarm_steps=sum(row.alarm for row in healthy),
-        alarm_steps=len(alarms),
+        traces[0].condition,
+        traces[0].episode,
+        traces[0].seed,
+        traces[-1].step,
+        outcome,
+        onset,
+        alarms[0] if alarms else None,
+        delay,
     )
+
+
+def metric_counts(episodes: list[Episode]) -> list[tuple[str, int, int]]:
+    """Return (label, count, denominator); K-step counts are cumulative."""
+    healthy = [row for row in episodes if row.onset is None]
+    faulty = [row for row in episodes if row.onset is not None and row.length >= row.onset]
+    healthy_alarms = sum(row.first_alarm is not None for row in healthy)
+    delays = [row.detection_delay for row in faulty if row.detection_delay is not None]
+    before = sum(
+        row.first_alarm is not None and row.onset is not None and row.first_alarm < row.onset
+        for row in faulty
+    )
+    return [
+        ("Healthy: alarm", healthy_alarms, len(healthy)),
+        ("Healthy: no alarm", len(healthy) - healthy_alarms, len(healthy)),
+        ("Faulty: alarm before onset", before, len(faulty)),
+        *(
+            (f"Faulty: detected within {k} steps", sum(delay <= k for delay in delays), len(faulty))
+            for k in (50, 100, 200)
+        ),
+        ("Faulty: detected eventually (K = ∞)", len(delays), len(faulty)),
+        ("Faulty: no post-onset alarm", len(faulty) - len(delays), len(faulty)),
+    ]
 
 
 def rollout(
@@ -126,22 +113,19 @@ def rollout(
             rows = [Trace(condition, episode, seed, 0, prediction.score, prediction.alarm)]
             terminated, truncated = False, False
             reward = 0.0
-            step = 0
             while not (terminated or truncated):
                 action = choose_action(agent, observation)
                 observation, reward, terminated, truncated, _ = env.step(action)
                 prediction = monitor.step(action, observation)
-                step += 1
                 rows.append(
-                    Trace(condition, episode, seed, step, prediction.score, prediction.alarm)
+                    Trace(condition, episode, seed, len(rows), prediction.score, prediction.alarm)
                 )
-            onset = None if env.mode == "healthy" else env.onset
-            sensor = env.sensor if env.mode == "failure" else None
-            # Match evaluate.py: terminal +100 means rest, not necessarily on the pad.
+            # Outcome and onset are evaluator-only metadata; the monitor never receives them.
             outcome: Outcome = "timeout"
             if terminated:
                 outcome = "landed" if reward == 100 else "crash_or_outside"
-            episodes.append(summarize_episode(rows, onset, sensor, outcome))
+            onset = None if env.mode == "healthy" else env.onset
+            episodes.append(summarize_episode(rows, onset, outcome))
             traces.extend(rows)
     finally:
         env.close()
@@ -149,36 +133,18 @@ def rollout(
     return traces, episodes
 
 
-def summarize(episodes: list[Episode]) -> list[Summary]:
-    summaries: list[Summary] = []
-    for condition in dict.fromkeys(row.condition for row in episodes):
-        rows = [row for row in episodes if row.condition == condition]
-        healthy_steps = sum(row.healthy_steps for row in rows)
-        false_alarms = sum(row.false_alarm_steps for row in rows)
-        exposed = sum(row.onset is not None and row.length >= row.onset for row in rows)
-        delays = [row.detection_delay for row in rows if row.detection_delay is not None]
-        summaries.append(
-            Summary(
-                condition,
-                len(rows),
-                healthy_steps,
-                false_alarms,
-                false_alarms / healthy_steps if healthy_steps else 0.0,
-                sum(row.false_alarm_steps > 0 for row in rows),
-                exposed,
-                len(delays),
-                len(delays) / exposed if exposed else None,
-                mean(delays) if delays else None,
-            )
-        )
-    return summaries
-
-
-def write_csv(path: Path, rows: list[Trace] | list[Episode] | list[Summary]) -> None:
+def write_csv(path: Path, rows: Sequence[Trace | Episode]) -> None:
     with path.open("w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=asdict(rows[0]))
         writer.writeheader()
         writer.writerows(asdict(row) for row in rows)
+
+
+OUTCOME_STYLES = {
+    "landed": ("Landed (rest)", "tab:green", "o"),
+    "crash_or_outside": ("Crash / out of bounds", "tab:red", "x"),
+    "timeout": ("Time limit", "tab:gray", "s"),
+}
 
 
 def score_figure(traces: list[Trace], episodes: list[Episode], threshold: float) -> Figure:
@@ -232,62 +198,71 @@ def score_figure(traces: list[Trace], episodes: list[Episode], threshold: float)
         if index == 0:
             ax.legend(fontsize=8)  # pyright: ignore[reportUnknownMemberType]
     figure.suptitle(  # pyright: ignore[reportUnknownMemberType]
-        f"{episodes[0].condition}: observation-only monitor scores\n"
+        f"{episodes[0].condition}: sensor monitor scores\n"
         "Faults reset each episode; a score above the threshold raises an alarm."
     )
     return figure
 
 
-def summary_figure(summaries: list[Summary]) -> Figure:
-    figure = Figure(figsize=(12, 4), layout="constrained")
-    ax = figure.add_subplot(1, 2, 1)
-    ax.bar(  # pyright: ignore[reportUnknownMemberType]
-        [row.condition for row in summaries],
-        [100 * row.false_alarm_step_rate for row in summaries],
-        color="tab:blue",
-    )
-    ax.set(title="False alarms on healthy observations", ylabel="Alarmed healthy steps (%)")
-    ax.tick_params(axis="x", labelrotation=35)  # pyright: ignore[reportUnknownMemberType]
-    ax = figure.add_subplot(1, 2, 2)
-    faults = [row for row in summaries if row.detection_rate is not None]
-    ax.bar(  # pyright: ignore[reportUnknownMemberType]
-        [row.condition for row in faults],
-        [100 * row.detected_episodes / row.exposed_episodes for row in faults],
-        color="tab:orange",
-    )
-    ax.set(
-        title="Any alarm at or after fault onset",
-        ylabel="Exposed episodes detected (%)",
-        ylim=(0, 100),
-    )
-    ax.tick_params(axis="x", labelrotation=35)  # pyright: ignore[reportUnknownMemberType]
+def summary_figure(cases: dict[str, list[Episode]]) -> Figure:
+    figure = Figure(figsize=(15, 5), layout="constrained")
+    colors = ["tab:red", "tab:green", "tab:orange", *["tab:blue"] * 4, "tab:gray"]
+    for column, (case, episodes) in enumerate(cases.items()):
+        counts = metric_counts(episodes)
+        ax = figure.add_subplot(1, 2, column + 1)
+        ax.barh(  # pyright: ignore[reportUnknownMemberType]
+            [label for label, _, _ in counts],
+            [100 * count / total if total else 0 for _, count, total in counts],
+            color=colors,
+        )
+        for index, (_, count, total) in enumerate(counts):
+            ax.text(  # pyright: ignore[reportUnknownMemberType]
+                102,
+                index,
+                f"{count}/{total}" if total else "N/A",
+                va="center",
+                fontsize=9,
+            )
+        ax.set(
+            title=case.capitalize(),
+            xlabel="Episodes (%)",
+            xlim=(0, 115),
+            xticks=[0, 25, 50, 75, 100],
+            ylim=(len(counts) - 0.5, -0.5),
+        )
     figure.supxlabel(  # pyright: ignore[reportUnknownMemberType]
-        "Healthy steps include pre-onset observations. Episodes ending before onset are excluded.\n"
-        "Alarms are not latched: post-onset detections can follow pre-onset false alarms.",
+        "K is measured from fault onset; K-step bars are cumulative. "
+        "Pre-onset and post-onset alarms are counted independently.\n"
+        "Fault metrics exclude episodes ending before onset. Counts are shown beside each bar.",
         fontsize=9,
     )
     return figure
 
 
-def save_results(
-    folder: Path, traces: list[Trace], episodes: list[Episode], threshold: float
-) -> None:
-    folder.mkdir()
-    summaries = summarize(episodes)
-    write_csv(folder / "scores.csv", traces)
-    write_csv(folder / "episodes.csv", episodes)
-    write_csv(folder / "summary.csv", summaries)
-    figure = summary_figure(summaries)
-    figure.savefig(folder / "summary.png", dpi=140)  # pyright: ignore[reportUnknownMemberType]
-    plt.close(figure)
-    for condition in dict.fromkeys(row.condition for row in episodes):
-        figure = score_figure(
-            [row for row in traces if row.condition == condition],
-            [row for row in episodes if row.condition == condition],
-            threshold,
+def delay_figure(cases: dict[str, list[Episode]]) -> Figure:
+    delays = {
+        case: [row.detection_delay for row in episodes if row.detection_delay is not None]
+        for case, episodes in cases.items()
+    }
+    maximum = max((delay for values in delays.values() for delay in values), default=0)
+    bins = list(range(0, maximum + 26, 25))
+    figure = Figure(figsize=(12, 4), layout="constrained")
+    axes: list[Axes] = []
+    for column, (case, values) in enumerate(delays.items()):
+        ax = figure.add_subplot(1, 2, column + 1, sharey=axes[0] if axes else None)
+        ax.hist(values, bins=bins, color="tab:blue", edgecolor="white")  # pyright: ignore[reportUnknownMemberType]
+        ax.set(
+            title=f"{case.capitalize()} · detections: {len(values)}",
+            xlabel="Steps from fault onset to first post-onset alarm",
+            ylabel="Episodes",
+            xlim=(0, bins[-1]),
         )
-        figure.savefig(folder / f"scores_{condition}.png", dpi=140)  # pyright: ignore[reportUnknownMemberType]
-        plt.close(figure)
+        axes.append(ax)
+    figure.supxlabel(  # pyright: ignore[reportUnknownMemberType]
+        "One delay per detected episode; missed episodes are excluded. Bin width: 25 steps.",
+        fontsize=9,
+    )
+    return figure
 
 
 def _condition(
@@ -329,25 +304,31 @@ def evaluate(monitor: Monitor, agent: Agent, folder: Path) -> Path:
     _worker_monitor, _worker_agent = None, None
     folder.mkdir()
     healthy_traces, healthy_episodes = outcomes["healthy"]
-    noise_traces, noise_episodes = outcomes["noise"]
-    save_results(
-        folder / "noise",
-        healthy_traces + noise_traces,
-        healthy_episodes + noise_episodes,
-        monitor.threshold,
-    )
-    failure_traces: list[Trace] = []
-    failure_episodes: list[Episode] = []
-    for name in SENSORS:
-        traces, episodes = outcomes[name]
-        failure_traces.extend(traces)
-        failure_episodes.extend(episodes)
-    save_results(
-        folder / "failure",
-        healthy_traces + failure_traces,
-        healthy_episodes + failure_episodes,
-        monitor.threshold,
-    )
+    cases: dict[str, list[Episode]] = {}
+    for case in ("noise", "failure"):
+        traces = healthy_traces.copy()
+        episodes = healthy_episodes.copy()
+        conditions = ["noise"] if case == "noise" else list(SENSORS)
+        for condition in conditions:
+            new_traces, new_episodes = outcomes[condition]
+            traces.extend(new_traces)
+            episodes.extend(new_episodes)
+        output = folder / case
+        output.mkdir()
+        write_csv(output / "scores.csv", traces)
+        write_csv(output / "episodes.csv", episodes)
+        for condition in dict.fromkeys(row.condition for row in episodes):
+            figure = score_figure(
+                [row for row in traces if row.condition == condition],
+                [row for row in episodes if row.condition == condition],
+                monitor.threshold,
+            )
+            figure.savefig(output / f"scores_{condition}.png", dpi=140)  # pyright: ignore[reportUnknownMemberType]
+            plt.close(figure)
+        cases[case] = episodes
+    for name, figure in (("summary", summary_figure(cases)), ("delays", delay_figure(cases))):
+        figure.savefig(folder / f"{name}.png", dpi=140)  # pyright: ignore[reportUnknownMemberType]
+        plt.close(figure)
     settings = {
         "monitor": type(monitor).__name__,
         "threshold": monitor.threshold,
@@ -355,13 +336,6 @@ def evaluate(monitor: Monitor, agent: Agent, folder: Path) -> Path:
         "seed": SEED,
         "onset_range": ONSET_RANGE,
         "growth_rate_sigma": GROWTH_RATE_SIGMA,
-        "fault_reset": "every episode",
-        "alarm": "score > threshold; not latched",
-        "scored_observations": "initial, intermediate, and terminal observations",
-        "detection": "first alarm at or after onset; pre-onset alarms reported separately",
-        "outcomes": (
-            "terminal +100: landed/rest; other termination: crash/outside; truncation: timeout"
-        ),
     }
     (folder / "settings.json").write_text(json.dumps(settings, indent=2) + "\n")
     print(f"Saved evaluation and plots to {folder}")
@@ -372,8 +346,15 @@ def evaluate_saved(path: Path | None = MODEL, monitor_path: Path | None = MONITO
     torch.set_num_threads(1)
     path = model_path(path)
     if monitor_path is None:
-        monitor_path = sorted(path.parent.glob("monitor-*/monitor.npz"))[-1]
-    monitor = MahalanobisMonitor.load(monitor_path)
+        candidates = sorted(
+            [*path.parent.glob("monitor-*/monitor.npz"), *path.parent.glob("monitor-*/monitor.pt")]
+        )
+        monitor_path = candidates[-1]
+    monitor = (
+        VAEMonitor.load(monitor_path)
+        if monitor_path.suffix == ".pt"
+        else MahalanobisMonitor.load(monitor_path)
+    )
     folder = monitor_path.parent / f"evaluation-{datetime.now():%Y%m%d-%H%M%S-%f}"
     return evaluate(monitor, load_agent(path), folder)
 

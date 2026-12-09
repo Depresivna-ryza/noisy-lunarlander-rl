@@ -14,8 +14,8 @@ from typing import cast
 import numpy as np
 from numpy.typing import NDArray
 
-from agent import Agent, choose_action
-from faults import Observation, make_lander
+from agent import Agent
+from faults import Observation
 from mahalanobis import (
     CALIBRATION_EPISODES,
     CALIBRATION_SEED,
@@ -23,32 +23,14 @@ from mahalanobis import (
     THRESHOLD_QUANTILE,
     TRAIN_EPISODES,
     TRAIN_SEED,
+    healthy_episodes,
 )
 from monitor import Monitor, Prediction
 
 WINDOW = 2
+FEATURE = "levels"
 
 type Matrix = NDArray[np.float64]
-
-
-def healthy_episodes(agent: Agent, episodes: int, seed: int) -> list[Matrix]:
-    """Healthy six-sensor observations grouped by episode."""
-    result: list[Matrix] = []
-    env = make_lander()
-    try:
-        for episode in range(episodes):
-            observation, _ = env.reset(seed=seed + episode)
-            current: list[Observation] = [observation[:6].copy()]
-            done = False
-            while not done:
-                action = choose_action(agent, observation)
-                observation, _, terminated, truncated, _ = env.step(action)
-                current.append(observation[:6].copy())
-                done = terminated or truncated
-            result.append(np.asarray(current, dtype=np.float64))
-    finally:
-        env.close()
-    return result
 
 
 def fit_gaussian(training: Matrix) -> tuple[Matrix, Matrix, Matrix]:
@@ -107,14 +89,20 @@ class HistoryMahalanobisMonitor(Monitor):
 
     def train(self, agent: Agent) -> None:
         training = self.windows(healthy_episodes(agent, TRAIN_EPISODES, TRAIN_SEED))
-        calibration = self.windows(healthy_episodes(agent, CALIBRATION_EPISODES, CALIBRATION_SEED))
+        calibration = [
+            self.windows([episode])
+            for episode in healthy_episodes(agent, CALIBRATION_EPISODES, CALIBRATION_SEED)
+        ]
         self.fit(training, calibration)
 
-    def fit(self, training: Matrix, calibration: Matrix) -> None:
-        """Fit the Gaussian and threshold from healthy feature windows only."""
+    def fit(self, training: Matrix, calibration: list[Matrix]) -> None:
+        """Fit from healthy windows; threshold from one maximum score per episode."""
         self.mean, self.scale, self.precision = fit_gaussian(training)
-        calibrated = mahalanobis(calibration, self.mean, self.scale, self.precision)
-        self.threshold = float(np.quantile(calibrated, THRESHOLD_QUANTILE))
+        maxima = [
+            float(mahalanobis(episode, self.mean, self.scale, self.precision).max())
+            for episode in calibration
+        ]
+        self.threshold = float(np.quantile(maxima, THRESHOLD_QUANTILE))
         self.prediction = Prediction(0.0, False)
 
     def reset(self, observation: Observation) -> Prediction:
@@ -140,6 +128,7 @@ class HistoryMahalanobisMonitor(Monitor):
             precision=self.precision,
             threshold=self.threshold,
             window=self.window,
+            feature=np.asarray(FEATURE),
         )
 
     @classmethod
@@ -151,5 +140,8 @@ class HistoryMahalanobisMonitor(Monitor):
             monitor.precision = cast(Matrix, data["precision"])
             monitor.threshold = float(data["threshold"])
             monitor.window = int(data["window"])
+            feature = str(data["feature"].item()) if "feature" in data.files else FEATURE
+            if feature != FEATURE:
+                raise ValueError(f"Saved monitor feature {feature!r} is not {FEATURE!r}.")
         monitor.prediction = Prediction(0.0, False)
         return monitor

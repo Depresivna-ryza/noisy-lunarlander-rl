@@ -17,7 +17,10 @@ def evaluate_saved(path: Path | None = MODEL, monitor_path: Path | None = MONITO
     torch.set_num_threads(1)
     path = model_path(path)
     if monitor_path is None:
-        monitor_path = sorted(path.parent.glob("history-monitor-*/monitor.npz"))[-1]
+        monitor_path = max(
+            path.parent.glob("history-monitor-*/monitor.npz"),
+            key=lambda candidate: candidate.stat().st_mtime,
+        )
     monitor = HistoryMahalanobisMonitor.load(monitor_path)
     folder = monitor_path.parent / f"evaluation-{datetime.now():%Y%m%d-%H%M%S-%f}"
     return evaluate(monitor, load_agent(path), folder)

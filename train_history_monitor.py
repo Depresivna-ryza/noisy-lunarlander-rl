@@ -31,6 +31,7 @@ def train(
         "agent": str(path.resolve()),
         "features": f"observation[:6], {monitor.window} consecutive observations",
         "window": monitor.window,
+        "calibration_unit": "healthy_episode_maximum",
         "train_episodes": history_mahalanobis.TRAIN_EPISODES,
         "calibration_episodes": history_mahalanobis.CALIBRATION_EPISODES,
         "train_seed": history_mahalanobis.TRAIN_SEED,
