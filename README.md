@@ -21,26 +21,39 @@ For monitors, run:
 
 ```bash
 uv sync --locked
-uv run evaluate-monitors
-uv run plot-monitors
+uv run train-monitor mahalanobis
+uv run evaluate-monitor
+uv run train-monitor predictor
+uv run evaluate-monitor
+uv run train-monitor delta-mahalanobis
+uv run evaluate-monitor
+uv run identify-sensors
 ```
+
+Run each monitor's training and evaluation consecutively: `evaluate-monitor` defaults
+to the latest saved monitor. To reuse a particular saved monitor, pass its folder as
+`uv run evaluate-monitor runs/<run_id>/<monitor>/<timestamp>`.
+`identify-sensors` selects the latest Predictor for the latest agent.
 
 ## Plots
 
-Inspect generated files by `uv run plot`  and `uv run evaluate-monitors` in the `runs/<run_id>` directory.
+Inspect generated files by `uv run plot`  and `uv run evaluate-monitor` in the `runs/<run_id>` directory.
 
 Namely, look at:
 
 * `runs/<run_id>/training.png` for the training plot
 * `runs/<run_id>/evaluation-<timestamp>/*.png` for evaluation of the agent
-* `runs/<run_id>/<monitor>/<timestamp>/*.png` for evaluation of the monitors
+* `runs/<run_id>/<monitor>/<timestamp>/evaluation-*/*.png` for evaluation of the monitors
 
 
 ## Project notebook
 
-[showcase.ipynb](showcase.ipynb) follows the seven assignment tasks, runs the existing
-workflows, and displays their plots. Training has separate cells you can skip to use
-saved runs. Launch it from the repository root:
+[showcase.ipynb](showcase.ipynb) follows the workflow above with `uv run ...` cells.
+Training has separate cells
+you can skip to use saved runs. 
+
+
+Launch it from the repository root:
 
 ```bash
 uv run --group notebook jupyter lab showcase.ipynb
