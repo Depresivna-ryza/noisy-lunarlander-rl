@@ -10,12 +10,14 @@ import pygame
 import torch
 import wandb
 from numpy.typing import NDArray
+from stable_baselines3.common.callbacks import BaseCallback, ConvertCallback, EvalCallback
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.logger import configure
 from stable_baselines3.common.vec_env import VecEnv
 
 from noisy_rl.agent import ALGORITHM, RUNS, load_agent, new_agent
 from noisy_rl.faults import make_lander
+from noisy_rl.plot import plot_training
 
 SEED = 42
 DEVICE: str = "cpu"
@@ -25,6 +27,10 @@ VISUALIZE: int | None = None
 CHECKPOINT: Path | None = None  # Path("runs/<timestamp>/agent.zip") to resume.
 WANDB_PROJECT = "noisy-rl"
 WANDB_ENTITY: str | None = None  # Your W&B username/team, or the account default.
+REWARD_WINDOW = 50  # Completed episodes in the training plot's trailing mean.
+EVAL_INTERVAL = 50_000  # Total training environment steps between evaluations.
+EVAL_EPISODES = 20
+EVAL_SEED = 20_000  # Separate from training and the final evaluation seeds.
 
 
 def train(checkpoint: Path | None = CHECKPOINT) -> Path:
@@ -40,13 +46,26 @@ def train(checkpoint: Path | None = CHECKPOINT) -> Path:
         n_envs=n_envs,
         seed=SEED,
         monitor_dir=str(folder),
+        monitor_kwargs={"info_keywords": ("outcome", "is_success")},
         env_kwargs={"render_mode": "rgb_array" if VISUALIZE is not None else None},
     )
+    eval_env: VecEnv | None = None
     try:
+        evaluation_folder = folder / "training-evaluation"
+        eval_env = make_vec_env(make_lander, n_envs=1, seed=EVAL_SEED)
+        evaluation_callback = EvalCallback(
+            eval_env,
+            n_eval_episodes=EVAL_EPISODES,
+            eval_freq=max(EVAL_INTERVAL // n_envs, 1),
+            deterministic=True,
+            log_path=str(evaluation_folder),
+            best_model_save_path=str(evaluation_folder),
+        )
         if checkpoint is None:
             agent = new_agent(env, SEED, DEVICE)
         else:
             agent = load_agent(checkpoint, env=env, device=DEVICE)
+        start_step = 0 if checkpoint is None else cast(int, agent.num_timesteps)  # pyright: ignore[reportUnknownMemberType]
         settings = {
             "seed": SEED,
             "device": DEVICE,
@@ -54,6 +73,12 @@ def train(checkpoint: Path | None = CHECKPOINT) -> Path:
             "n_envs": n_envs,
             "visualize": VISUALIZE,
             "checkpoint": str(checkpoint) if checkpoint else None,
+            "start_step": start_step,
+            "reward_window": REWARD_WINDOW,
+            "eval_interval": EVAL_INTERVAL,
+            "eval_episodes": EVAL_EPISODES,
+            "eval_seed": EVAL_SEED,
+            "eval_deterministic": True,
             "algorithm": ALGORITHM.__name__,
             "n_steps": agent.n_steps,
             "batch_size": agent.batch_size,
@@ -75,9 +100,12 @@ def train(checkpoint: Path | None = CHECKPOINT) -> Path:
         ) as run:
             agent.set_logger(configure(str(folder), ["stdout", "csv", "tensorboard"]))
             try:
-                callback = None
+                callback: BaseCallback | list[BaseCallback] = evaluation_callback
                 if VISUALIZE is not None:
-                    callback = get_render_callback(VISUALIZE, env)
+                    callback = [
+                        evaluation_callback,
+                        ConvertCallback(get_render_callback(VISUALIZE, env)),
+                    ]
                 # SB3's optional callback annotation contains an unknown return type.
                 agent.learn(  # pyright: ignore[reportUnknownMemberType]
                     total_timesteps=TOTAL_STEPS,
@@ -94,8 +122,11 @@ def train(checkpoint: Path | None = CHECKPOINT) -> Path:
                 agent.logger.close()
     finally:
         env.close()
+        if eval_env is not None:
+            eval_env.close()
         if VISUALIZE is not None:
             pygame.quit()
+    plot_training(folder, n_envs=n_envs, start_step=start_step, window=REWARD_WINDOW)
     print(f"Saved {path}")
     return path
 

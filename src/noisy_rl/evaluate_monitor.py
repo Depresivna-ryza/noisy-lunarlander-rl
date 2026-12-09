@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from multiprocessing import get_context
 from pathlib import Path
-from typing import Literal
+from typing import cast
 
 import matplotlib
 import torch
@@ -21,7 +21,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
 from noisy_rl.agent import Agent, choose_action, load_agent, model_path
-from noisy_rl.faults import SENSORS, Fault, SensorFault, make_lander
+from noisy_rl.faults import SENSORS, Fault, Outcome, SensorFault, make_lander
 from noisy_rl.monitor import Monitor, latest_monitor
 
 MODEL: Path | None = None
@@ -34,9 +34,6 @@ WORKERS = min(8, os.cpu_count() or 1)
 
 _worker_monitor: Monitor | None = None
 _worker_agent: Agent | None = None
-
-
-type Outcome = Literal["landed", "crash_or_outside", "timeout"]
 
 
 @dataclass(frozen=True)
@@ -107,22 +104,19 @@ def rollout(
     try:
         for episode in range(EPISODES):
             seed = SEED + episode
-            observation, _ = env.reset(seed=seed)
+            observation, info = env.reset(seed=seed)
             prediction = monitor.reset(observation)
             rows = [Trace(condition, episode, seed, 0, prediction.score, prediction.alarm)]
             terminated, truncated = False, False
-            reward = 0.0
             while not (terminated or truncated):
                 action = choose_action(agent, observation)
-                observation, reward, terminated, truncated, _ = env.step(action)
+                observation, _, terminated, truncated, info = env.step(action)
                 prediction = monitor.step(action, observation)
                 rows.append(
                     Trace(condition, episode, seed, len(rows), prediction.score, prediction.alarm)
                 )
             # Outcome and onset are evaluator-only metadata; the monitor never receives them.
-            outcome: Outcome = "timeout"
-            if terminated:
-                outcome = "landed" if reward == 100 else "crash_or_outside"
+            outcome = cast(Outcome, info["outcome"])
             onset = None if env.mode == "healthy" else env.onset
             episodes.append(summarize_episode(rows, onset, outcome))
             traces.extend(rows)

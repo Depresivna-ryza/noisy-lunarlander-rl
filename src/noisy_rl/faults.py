@@ -1,5 +1,7 @@
 """Sensor faults progress within an episode and restart on every reset."""
 
+from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Any, Literal, cast
 
 import gymnasium as gym
@@ -9,20 +11,79 @@ from numpy.typing import NDArray
 type Observation = NDArray[np.float32]
 type Lander = gym.Env[Observation, int]
 type Fault = Literal["healthy", "noise", "failure"]
+type Outcome = Literal["landed", "crash_or_outside", "timeout"]
 
 SENSORS = ("x", "y", "vx", "vy", "angle", "angular_velocity")
 PINK_NOISE_DECAY = 0.95
+LANDING_REWARD = 100.0
+
+
+@dataclass(frozen=True)
+class OutcomeSummary:
+    landed: int
+    crashed: int
+    timed_out: int
+
+    @property
+    def counts(self) -> tuple[int, int, int]:
+        return self.landed, self.crashed, self.timed_out
+
+    @property
+    def rates(self) -> tuple[float, float, float]:
+        total = sum(self.counts)
+        return self.landed / total, self.crashed / total, self.timed_out / total
+
+    @property
+    def landing_rate(self) -> float:
+        return self.rates[0]
+
+
+def summarize_outcomes(outcomes: Iterable[str]) -> OutcomeSummary:
+    counts = {"landed": 0, "crash_or_outside": 0, "timeout": 0}
+    for outcome in outcomes:
+        # Older evaluation CSVs called a rewarded landing "rest".
+        counts["landed" if outcome == "rest" else outcome] += 1
+    if not sum(counts.values()):
+        raise ValueError("Cannot summarize outcomes without completed episodes")
+    return OutcomeSummary(counts["landed"], counts["crash_or_outside"], counts["timeout"])
+
+
+class EpisodeOutcome(gym.Wrapper[Observation, int, Observation, int]):
+    """Record reward-based landing success, with precedence over terminal flags."""
+
+    def __init__(self, env: Lander) -> None:
+        super().__init__(env)
+        self.landed = False
+
+    def reset(
+        self, *, seed: int | None = None, options: dict[str, Any] | None = None
+    ) -> tuple[Observation, dict[str, Any]]:
+        self.landed = False
+        return self.env.reset(seed=seed, options=options)
+
+    def step(self, action: int) -> tuple[Observation, float, bool, bool, dict[str, Any]]:
+        observation, reward, terminated, truncated, info = self.env.step(action)
+        reward = float(reward)
+        self.landed |= reward == LANDING_REWARD
+        if terminated or truncated:
+            outcome: Outcome = (
+                "landed" if self.landed else "crash_or_outside" if terminated else "timeout"
+            )
+            info = dict(info, outcome=outcome, is_success=self.landed)
+        return observation, reward, terminated, truncated, info
 
 
 def make_lander(render_mode: str | None = None) -> Lander:
-    return cast(
-        Lander,
-        gym.make(
-            "LunarLander-v3",
-            continuous=False,
-            enable_wind=False,
-            render_mode=render_mode,
-        ),
+    return EpisodeOutcome(
+        cast(
+            Lander,
+            gym.make(
+                "LunarLander-v3",
+                continuous=False,
+                enable_wind=False,
+                render_mode=render_mode,
+            ),
+        )
     )
 
 
@@ -38,7 +99,7 @@ class SensorFault(gym.Wrapper[Observation, int, Observation, int]):
         sensor: int | None = None,
         pink_noise: bool = False,
     ) -> None:
-        super().__init__(env)
+        super().__init__(env if isinstance(env, EpisodeOutcome) else EpisodeOutcome(env))
         self.mode = mode
         self.rng = np.random.default_rng(seed)
         self.onset_range = onset_range

@@ -1,9 +1,14 @@
+import csv
+from pathlib import Path
 from typing import Any, cast
+from unittest.mock import patch
 
 import gymnasium as gym
 import numpy as np
+import pytest
+from stable_baselines3.common.monitor import Monitor
 
-from noisy_rl.faults import Observation, SensorFault
+from noisy_rl.faults import EpisodeOutcome, Observation, SensorFault, summarize_outcomes
 
 
 class CounterEnv(gym.Env[Observation, int]):
@@ -30,6 +35,85 @@ class CounterEnv(gym.Env[Observation, int]):
     def step(self, action: int) -> tuple[Observation, float, bool, bool, dict[str, Any]]:
         self.value += 1
         return self.observation(), 1.0, False, False, {}
+
+
+@pytest.mark.parametrize(
+    ("reward", "terminated", "truncated", "expected"),
+    [
+        (100, True, False, "landed"),
+        (100, False, True, "landed"),
+        (100, True, True, "landed"),
+        (-100, True, False, "crash_or_outside"),
+        (0, True, True, "crash_or_outside"),
+        (0, False, True, "timeout"),
+    ],
+)
+def test_shared_environment_classifies_landing_reward_before_terminal_flags(
+    reward: float,
+    terminated: bool,
+    truncated: bool,
+    expected: str,
+) -> None:
+    base = CounterEnv()
+    env = SensorFault(base, "healthy")
+    env.reset()
+    with patch.object(
+        base,
+        "step",
+        return_value=(
+            base.observation(),
+            reward,
+            terminated,
+            truncated,
+            {"other": 123},
+        ),
+    ):
+        _, actual_reward, actual_terminated, actual_truncated, info = env.step(0)
+    assert (actual_reward, actual_terminated, actual_truncated) == (reward, terminated, truncated)
+    assert info == {"other": 123, "outcome": expected, "is_success": expected == "landed"}
+
+
+def test_landing_reward_is_remembered_until_episode_end_and_cleared_on_reset() -> None:
+    base = CounterEnv()
+    env = EpisodeOutcome(base)
+    env.reset()
+    with patch.object(
+        base,
+        "step",
+        side_effect=[
+            (base.observation(), 100, False, False, {}),
+            (base.observation(), 0, False, True, {}),
+            (base.observation(), 0, False, True, {}),
+        ],
+    ):
+        assert "outcome" not in env.step(0)[-1]
+        assert env.step(0)[-1]["outcome"] == "landed"
+        env.reset()
+        assert env.step(0)[-1]["outcome"] == "timeout"
+
+
+def test_training_monitor_persists_shared_landing_outcome(tmp_path: Path) -> None:
+    base = CounterEnv()
+    env = Monitor(
+        EpisodeOutcome(base),
+        filename=str(tmp_path / "train"),
+        info_keywords=("outcome", "is_success"),
+    )
+    env.reset()  # pyright: ignore[reportUnknownMemberType]
+    with patch.object(base, "step", return_value=(base.observation(), 100, False, True, {})):
+        env.step(0)
+    env.close()
+    with (tmp_path / "train.monitor.csv").open() as file:
+        next(file)
+        row = next(csv.DictReader(file))
+    assert row["outcome"] == "landed"
+    assert row["is_success"] == "True"
+
+
+def test_shared_outcome_rates_accept_legacy_rest_outcomes() -> None:
+    summary = summarize_outcomes(["landed", "rest", "crash_or_outside", "timeout"])
+    assert summary.counts == (2, 1, 1)
+    assert summary.rates == (0.5, 0.25, 0.25)
 
 
 def test_failure_starts_at_onset_and_resets_each_episode() -> None:

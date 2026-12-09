@@ -187,6 +187,7 @@ def test_rollout_resets_monitor_and_passes_degraded_observations_and_actions() -
         (-100.0, True, False, "crash_or_outside"),
         (0.0, False, True, "timeout"),
         (100.0, True, True, "landed"),
+        (100.0, False, True, "landed"),
     ],
 )
 def test_rollout_classifies_terminal_outcomes(
@@ -195,12 +196,13 @@ def test_rollout_classifies_terminal_outcomes(
     truncated: bool,
     expected: Outcome,
 ) -> None:
-    env = SensorFault(ShortLander(), "healthy")
+    base_env = ShortLander()
+    env = SensorFault(base_env, "healthy")
     with (
         patch.object(evaluate_monitor, "EPISODES", 1),
         patch.object(evaluate_monitor, "choose_action", return_value=0),
         patch.object(
-            env,
+            base_env,
             "step",
             return_value=(np.zeros(8, dtype=np.float32), reward, terminated, truncated, {}),
         ),

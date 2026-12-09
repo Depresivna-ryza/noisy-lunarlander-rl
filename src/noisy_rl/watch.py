@@ -42,7 +42,7 @@ def watch_fault(sensor_fault: SensorFault, path: Path | None = MODEL) -> None:
                 choose_action(agent, observation)
             )
             step += 1
-            print(reward)
+        print(reward)
         print(step)
     env.close()
 
@@ -50,8 +50,10 @@ def watch_fault(sensor_fault: SensorFault, path: Path | None = MODEL) -> None:
 def main() -> None:
     # watch()
     watch_fault(
-        # SensorFault(make_lander(render_mode="human"), "failure", onset_range=(100, 100), sensor=2)
-        SensorFault(make_lander(), "noise", onset_range=(0, 400), growth_rate=0.001)
+        # SensorFault(
+        #     make_lander(render_mode="human"), "failure", onset_range=(100, 100), sensor=2
+        # )
+        SensorFault(make_lander(render_mode="human"), "noise", onset_range=(100, 100), growth_rate=0.001)
     )
 
 

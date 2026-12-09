@@ -244,17 +244,35 @@ evaluate(Path("runs/<timestamp>/agent.zip"))
 train(Path("runs/<timestamp>/agent.zip"))
 ```
 
+Training automatically saves `training.png` in its run folder. It shows mean episode reward
+and landing success rate over the last 50 completed episodes versus total environment steps,
+including checkpoint steps when resuming. The separate green right axis shows landing rate
+in percent and scales to observed rates so small changes remain visible. Training samples
+stochastic actions; deterministic evaluation can achieve higher returns and landing rates.
+Set `REWARD_WINDOW` in `src/noisy_rl/train.py` to change the window. Older training logs without
+recorded outcomes can only show rewards; new training runs record both metrics.
+
+During training, SB3's `EvalCallback` runs 20 deterministic healthy episodes every 50,000
+training steps in a separate environment. Configure `EVAL_INTERVAL`, `EVAL_EPISODES`, and
+`EVAL_SEED` in `src/noisy_rl/train.py`. Evaluation episodes never enter the training rollouts.
+`training.png` adds a second panel with evaluation mean reward ± SD and landing success rate.
+The run's `training-evaluation/` folder contains `evaluations.npz` and `best_model.zip`,
+selected by highest mean evaluation reward. `agent.zip` remains the final training checkpoint.
+
 To plot an older evaluation, set `RESULTS` in `src/noisy_rl/plot.py` or call `plot(path)` with its CSV path.
-Every evaluation runs all six experiments; `src/noisy_rl/plot.py` writes a separate file for each:
+Evaluation uses 100 episodes per condition. `src/noisy_rl/plot.py` writes a separate file for each
+experiment present in the CSV:
 
 | Experiment | Plot file | Comparison |
 | --- | --- | --- |
-| Healthy | `healthy.png` | Individual episode returns, colored by outcome |
+| Healthy | `healthy.png` | Reward histogram, mean ± SD, landing success, crash/outside and timeout rates |
 | Noise growth rates | `noise_growth.png` | Return versus σ growth per step, sampled onset |
+| Noise growth at step 100 | `noise_growth_fixed_onset.png` | Episode-return scatter, 30 reproducible log-uniform rates from 0.00001 to 0.1 |
 | Fixed noise sigmas | `noise_fixed.png` | Boxplots of return for each fixed σ, sampled onset |
 | Failure of each sensor | `failure_sensor.png` | Return boxplots per frozen sensor, sampled onset |
 | Noise onset ranges | `noise_onset.png` | Grouped returns and scatter versus sampled onset, fixed growth rate |
 | Failure onset ranges | `failure_onset.png` | Grouped returns and scatter versus sampled onset, random sensor |
+| Fault onset heatmap | `fault_onset_heatmap.png` | Side-by-side mean return and landing success rate by onset range and condition; sample counts in footer |
 
 `fault_summary.png` adds three boxplots for healthy, noise, and failure returns. It pools
 all conditions within each fault type, giving every episode equal weight, and labels the
@@ -264,8 +282,9 @@ the farthest observations within 1.5 × IQR, and dots show outliers.
 The sensor-failure figure has one boxplot per sensor, with medians, whiskers at 1.5 × IQR,
 and individual episode dots.
 
-All seven plots use the same episode-return limits and ticks, covering every plotted
-point, error bar, outlier, and reference line.
+Plots with episode return on the y axis use the same limits and ticks, covering every
+plotted point, error bar, outlier, and reference line. The healthy histogram, outcome-rate
+bars, and heatmap use their own scales.
 
 Comparison plots show individual episodes and the healthy mean. Fixed-sigma boxplots show
 the middle 50%, medians, and whiskers extending to observations within 1.5 × IQR; other grouped comparisons show mean ± one
@@ -301,10 +320,15 @@ default `pink_noise=False` keeps independent white Gaussian noise.
 A failed sensor freezes at its observed value at onset until the end of that episode.
 Neither fault changes rewards or the two leg-contact observations.
 
-Evaluation reports returns, score ≥200 counts, and rest counts. CSVs distinguish crash/outside
-and timeouts, recording episode length, sampled onset, onset range, sensor, frozen value,
-growth rate, fixed sigma, and final sigma. Rest is a landing proxy, not proof of being on the
-pad. There is no automatic reliability gate. These are evaluations of one trained agent,
+The environment records a landing when any step receives the +100 landing reward, including
+when the episode times out. Landing takes precedence over crash/outside and timeout flags;
+episodes without that reward are crash/outside if terminated, otherwise timeout. This shared
+classification is used by training, agent evaluation, monitor evaluation, and plot metrics.
+Evaluation reports returns, score ≥200 counts, landing success, crash/outside, and timeouts.
+CSVs also record episode length, sampled onset, onset range, sensor, frozen value,
+growth rate, fixed sigma, and final sigma. Older CSVs with `rest` outcomes remain readable;
+rerun evaluation to apply the updated success definition to episodes formerly marked timeout.
+There is no automatic reliability gate. These are evaluations of one trained agent,
 not results across multiple training seeds. Tune growth rates after inspecting the sweeps.
 
 ## Development and editors

@@ -6,17 +6,21 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from matplotlib.axes import Axes
+from matplotlib.patches import Rectangle
 
 from noisy_rl.faults import SENSORS
 from noisy_rl.plot import (
+    ADDITIONAL_EXPERIMENTS,
     EXPERIMENTS,
     Row,
     align_return_axes,
     comparison_figure,
+    fault_onset_heatmap_figure,
     fault_summary_figure,
     healthy_figure,
     onset_description,
     plot,
+    plot_training,
     score_summary,
 )
 
@@ -45,29 +49,269 @@ def sample_rows() -> list[Row]:
     return rows
 
 
-def test_healthy_plot_shows_individual_episode_scores() -> None:
-    rows = [row for row in sample_rows() if row["experiment"] == "healthy"][:2]
-    with patch.object(Axes, "plot", autospec=True) as lines:
-        figure = healthy_figure(rows)
-    assert any(
-        list(call.args[1]) == [1, 2] and list(call.args[2]) == [100, -50]
-        for call in lines.call_args_list
-        if len(call.args) >= 3
+def additional_rows() -> list[Row]:
+    template = sample_rows()[0]
+    rows = [
+        dict(
+            template,
+            experiment="noise_growth_fixed_onset",
+            growth_rate=str(rate),
+            onset_low="100",
+            onset_high="100",
+            onset="100",
+            return_=str(score),
+        )
+        for rate, score in ((0.00001, 200), (0.001, -100), (0.1, -500))
+    ]
+    for y, (low, high) in enumerate(
+        (
+            (0, 25),
+            (25, 50),
+            (50, 75),
+            (75, 100),
+            (100, 150),
+            (150, 200),
+            (200, 300),
+            (300, 400),
+            (400, 500),
+            (500, 600),
+            (600, 700),
+            (700, 800),
+            (800, 900),
+            (900, 1000),
+        )
+    ):
+        for x, name in enumerate(("healthy", "noise", *SENSORS)):
+            for episode in range(2):
+                rows.append(
+                    dict(
+                        template,
+                        experiment="fault_onset_heatmap",
+                        condition=f"{name}_onset_{low}_{high}",
+                        onset_low=str(low),
+                        onset_high=str(high),
+                        onset=str(high),
+                        length="50",
+                        return_=str(y * 10 + x + episode * 2),
+                        outcome="rest" if episode < (x + y) % 3 else "timeout",
+                    )
+                )
+    return rows
+
+
+def test_fixed_onset_scatter_preserves_each_rate_and_return() -> None:
+    rows = [row for row in additional_rows() if row["experiment"] == "noise_growth_fixed_onset"]
+    figure = comparison_figure("noise_growth_fixed_onset", rows, healthy=150)
+    ax = figure.axes[0]
+    np.testing.assert_array_equal(
+        ax.collections[0].get_offsets(), [[0.00001, 200], [0.001, -100], [0.1, -500]]
     )
+    assert ax.get_xscale() == "log"
+    assert [tick.get_text() for tick in ax.get_xticklabels()] == [
+        "0.00001",
+        "0.0001",
+        "0.001",
+        "0.01",
+        "0.1",
+    ]
+    assert "100 episode steps" in ax.get_title()
     plt.close(figure)
 
 
-def test_plot_writes_seven_separate_files(tmp_path: Path) -> None:
-    rows = sample_rows()
+def test_fixed_onset_scatter_marks_landing_crash_and_timeout() -> None:
+    template = next(
+        row for row in additional_rows() if row["experiment"] == "noise_growth_fixed_onset"
+    )
+    rows = [
+        dict(template, outcome=outcome, growth_rate=str(rate), return_=str(score))
+        for outcome, rate, score in (
+            ("landed", 0.0001, 200),
+            ("rest", 0.001, 150),
+            ("crash_or_outside", 0.01, -200),
+            ("timeout", 0.1, 0),
+        )
+    ]
+    with patch.object(Axes, "scatter", autospec=True) as scatter:
+        figure = comparison_figure("noise_growth_fixed_onset", rows, healthy=150)
+    landing, crash, timeout = scatter.call_args_list
+    assert landing.args[1:] == ([0.0001, 0.001], [200, 150])
+    assert crash.args[1:] == ([0.01], [-200])
+    assert timeout.args[1:] == ([0.1], [0])
+    assert [(call.kwargs["marker"], call.kwargs["color"]) for call in scatter.call_args_list] == [
+        ("o", "green"),
+        ("x", "red"),
+        ("s", "blue"),
+    ]
+    plt.close(figure)
+
+
+def test_heatmap_groups_mean_returns_by_onset_and_condition() -> None:
+    rows = [row for row in additional_rows() if row["experiment"] == "fault_onset_heatmap"]
+    figure = fault_onset_heatmap_figure(list(reversed(rows)))
+    ax = figure.axes[0]
+    np.testing.assert_array_equal(
+        ax.images[0].get_array(), [[y * 10 + x + 1 for x in range(8)] for y in range(14)]
+    )
+    assert [tick.get_text() for tick in ax.get_yticklabels()] == [
+        "0–25",
+        "25–50",
+        "50–75",
+        "75–100",
+        "100–150",
+        "150–200",
+        "200–300",
+        "300–400",
+        "400–500",
+        "500–600",
+        "600–700",
+        "700–800",
+        "800–900",
+        "900–1000",
+    ]
+    assert [tick.get_text() for tick in ax.get_xticklabels()] == [
+        "Healthy",
+        "Noise",
+        *[f"Frozen\n{sensor.replace('_', ' ')}" for sensor in SENSORS],
+    ]
+    assert all("n=" not in text.get_text() for ax in figure.axes for text in ax.texts)
+    assert "n=2 episodes per cell" in figure.get_supxlabel()
+    np.testing.assert_array_equal(
+        figure.axes[1].images[0].get_array(),
+        [[50 * ((x + y) % 3) for x in range(8)] for y in range(14)],
+    )
+    assert figure.axes[1].images[0].get_clim() == (0, 100)
+    assert figure.axes[2].get_ylabel() == "Mean episode return"
+    assert figure.axes[3].get_ylabel() == "Landing success rate (%)"
+    plt.close(figure)
+
+
+def test_healthy_plot_shows_reward_distribution_and_outcome_rates() -> None:
+    template = sample_rows()[0]
+    rows = [
+        dict(template, return_="300", outcome="rest"),
+        dict(template, return_="100", outcome="rest"),
+        dict(template, return_="-200", outcome="crash_or_outside"),
+        dict(template, return_="0", outcome="timeout"),
+    ]
+    figure = healthy_figure(rows)
+    rewards_ax, outcomes_ax = figure.axes
+    assert sum(rect.get_width() for rect in rewards_ax.patches if isinstance(rect, Rectangle)) == 4
+    assert rewards_ax.get_xlabel() == "Episode count"
+    assert rewards_ax.get_ylabel() == "Episode return (total reward)"
+    assert "Mean reward: 50.0" in rewards_ax.get_title()
+    assert [rect.get_width() for rect in outcomes_ax.patches if isinstance(rect, Rectangle)] == [
+        50,
+        25,
+        25,
+    ]
+    assert [text.get_text() for text in outcomes_ax.texts] == [
+        "50.0% (2/4)",
+        "25.0% (1/4)",
+        "25.0% (1/4)",
+    ]
+    assert "4 episodes" in figure.get_suptitle()
+    original_limits = [ax.get_ylim() for ax in figure.axes]
+    align_return_axes([figure])
+    assert [ax.get_ylim() for ax in figure.axes] == original_limits
+    plt.close(figure)
+
+
+@pytest.mark.parametrize("outcome", ["rest", "crash_or_outside", "timeout"])
+def test_healthy_plot_handles_a_single_outcome(outcome: str) -> None:
+    template = sample_rows()[0]
+    figure = healthy_figure([dict(template, outcome=outcome)])
+    widths = [rect.get_width() for rect in figure.axes[1].patches if isinstance(rect, Rectangle)]
+    assert sorted(widths) == [0, 0, 100]
+    plt.close(figure)
+
+
+def test_training_plot_merges_parallel_episodes_and_uses_trailing_mean(tmp_path: Path) -> None:
+    (tmp_path / "0.monitor.csv").write_text(
+        '#{"t_start": 0}\nr,l,t,outcome\n10,3,1,timeout\n30,4,3,landed\n'
+    )
+    (tmp_path / "1.monitor.csv").write_text(
+        '#{"t_start": 0}\nr,l,t,outcome\n20,5,2,landed\n50,4,4,crash_or_outside\n'
+    )
+    with patch.object(Axes, "plot", autospec=True, side_effect=Axes.plot) as lines:  # pyright: ignore[reportUnknownMemberType]
+        output = plot_training(tmp_path, n_envs=2, start_step=100, window=2)
+    reward_call, landing_call = lines.call_args_list
+    assert reward_call.args[1] == landing_call.args[1] == [106, 110, 114, 118]
+    assert reward_call.args[2] == [10, 15, 25, 40]
+    assert landing_call.args[2] == [0, 50, 100, 50]
+    assert landing_call.args[0].get_ylim() == (0, 100)
+    assert output == tmp_path / "training.png"
+    assert output.stat().st_size > 0
+    assert not plt.get_fignums()
+
+
+def test_training_plot_handles_no_completed_episodes(tmp_path: Path) -> None:
+    (tmp_path / "0.monitor.csv").write_text('#{"t_start": 0}\nr,l,t\n')
+    output = plot_training(tmp_path, n_envs=1)
+    assert output.stat().st_size > 0
+    assert not plt.get_fignums()
+
+
+def test_training_plot_adds_separate_deterministic_evaluations(tmp_path: Path) -> None:
+    (tmp_path / "0.monitor.csv").write_text("#{}\nr,l,t,outcome\n10,5,1,timeout\n20,5,2,landed\n")
+    folder = tmp_path / "training-evaluation"
+    folder.mkdir()
+    np.savez(
+        folder / "evaluations.npz",
+        timesteps=[5, 10],
+        results=[[100, 200], [200, 300]],
+        successes=[[False, True], [True, True]],
+    )
+    with (
+        patch.object(Axes, "plot", autospec=True, side_effect=Axes.plot) as lines,  # pyright: ignore[reportUnknownMemberType]
+        patch.object(Axes, "errorbar", autospec=True) as errorbars,
+        patch.object(Axes, "legend", autospec=True),
+    ):
+        output = plot_training(tmp_path, n_envs=1)
+    evaluation = errorbars.call_args
+    np.testing.assert_array_equal(evaluation.args[1], [5, 10])
+    np.testing.assert_array_equal(evaluation.args[2], [150, 250])
+    np.testing.assert_array_equal(evaluation.kwargs["yerr"], [50, 50])
+    success = lines.call_args_list[-1]
+    np.testing.assert_array_equal(success.args[2], [50, 100])
+    assert success.args[0].get_ylim() == (0, 100)
+    assert evaluation.args[0] is not lines.call_args_list[0].args[0]
+    assert output.stat().st_size > 0
+    assert not plt.get_fignums()
+
+
+def test_training_plot_does_not_infer_success_from_old_episode_returns(tmp_path: Path) -> None:
+    (tmp_path / "0.monitor.csv").write_text("#{}\nr,l,t\n300,5,1\n")
+    with patch.object(Axes, "plot", autospec=True, side_effect=Axes.plot) as lines:  # pyright: ignore[reportUnknownMemberType]
+        output = plot_training(tmp_path, n_envs=1)
+    reward_call, landing_call = lines.call_args_list
+    assert reward_call.args[2] == [300]
+    assert np.isnan(landing_call.args[2]).all()
+    assert landing_call.args[0].get_ylim() == (0, 5)
+    assert output.stat().st_size > 0
+    assert not plt.get_fignums()
+
+
+def test_heatmap_footer_reports_unequal_sample_counts() -> None:
+    rows = [row for row in additional_rows() if row["experiment"] == "fault_onset_heatmap"]
+    figure = fault_onset_heatmap_figure(rows[1:])
+    assert "Samples per cell: n=1–2" in figure.get_supxlabel()
+    assert all("n=" not in text.get_text() for ax in figure.axes for text in ax.texts)
+    plt.close(figure)
+
+
+@pytest.mark.parametrize("include_additional", [False, True])
+def test_plot_writes_separate_files(tmp_path: Path, include_additional: bool) -> None:
+    rows = sample_rows() + (additional_rows() if include_additional else [])
     path = tmp_path / "episodes.csv"
     with path.open("w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
     outputs = plot(path)
-    assert {output.name for output in outputs} == {
-        f"{name}.png" for name in (*EXPERIMENTS, "fault_summary")
-    }
+    expected = (*EXPERIMENTS, "fault_summary")
+    if include_additional:
+        expected += ADDITIONAL_EXPERIMENTS
+    assert {output.name for output in outputs} == {f"{name}.png" for name in expected}
     assert all(output.stat().st_size > 0 for output in outputs)
     assert not plt.get_fignums()
 
@@ -202,7 +446,9 @@ def test_all_plots_share_return_limits_and_ticks_without_clipping() -> None:
         if experiment != "healthy"
     ]
     figures.append(fault_summary_figure(rows))
-    axes = [axis for figure in figures for axis in figure.axes]
+    axes = [
+        axis for figure in figures for axis in figure.axes if axis.get_ylabel() == "Episode return"
+    ]
     original_limits = [axis.get_ylim() for axis in axes]
     align_return_axes(figures)
     limits = axes[0].get_ylim()
