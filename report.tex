@@ -81,7 +81,7 @@ Our Gymnasium wrapper changes only the six continuous sensor readings
 $(x,y,v_x,v_y,angle,angularVelocity)$; both leg-contact flags remain intact.
 
 Before an episode we sample an onset of failure $t_0$. 
-At that timestep the failure starts and continues thorought the episode.
+At that timestep the failure starts and continues throughout the episode.
 
 
 One fault type is active per episode and resets with the environment.
@@ -113,7 +113,7 @@ We needed to set constant $g$ to a reasonable value. To do that, we set the onse
 and looked at various values of $g$.
 
 Both high and low values are not good for this task. Low values don't affect agent and high values degrade 
-it too fast for this task to be interesting. Based on that we chose $g=0.001$ as a sane value and use that throught our experiments.
+it too fast for this task to be interesting. Based on that we chose $g=0.001$ as a sane value and use that throughout our experiments.
 
 
 
@@ -121,7 +121,7 @@ it too fast for this task to be interesting. Based on that we chose $g=0.001$ as
 
 Hard limit on the episode steps in LunarLander is 1000. We could sample the onset of failure uniformly from this. 
 However, our agent lands reliably before step $400$, so a majority would be just healthy episodes. We experimented with 
-varius onsets, and saw that all interesting behaviour happens in the range $[0,400]$.
+various onsets, and saw that all interesting behaviour happens in the range $[0,400]$.
 
 \[
   t_0 \sim \text{Normal}(0,400)
@@ -143,7 +143,7 @@ can include episodes that finish before a fault is injected.
 
 
 We tested each fault separately. 8 cases, one for no fault, one for added noise, and six for each of sensor failures.
-Since the reward and success degradation is heavily dependant on the onset of the fault, we also looked at varius onset ranges.
+Since the reward and success degradation is heavily dependent on the onset of the fault, we also looked at various onset ranges.
 
 \plotimage{\evaldir/fault_onset_heatmap.png}{0.36}{}
 
@@ -151,7 +151,7 @@ Most notable degradation of agent is in the case added noise and failure of sens
 velocity. The figure above also shows how the failure affects the agent. Most notably, almost no degradation happens,
 for sensors "y" and "x" and also for any fault onset after step 400 and sooner onset generally has greater impact. 
 Additionally, the type of fault (frozen "vy" and "noise") has different impact on the agent. Sensor "vy" degrades
-the total reward significantly, but added noise has worse success rate (lunarlander landing by the episode end).
+the total reward significantly, but added noise has worse success rate (LunarLander landing by the episode end).
 
 
 \newpage
@@ -166,7 +166,7 @@ the total reward significantly, but added noise has worse success rate (lunarlan
 
 
 
-To test how much noise can the agent take, we tested varius other growth rates than the default $0.001$.
+To test how much noise can the agent take, we tested various other growth rates than the default $0.001$.
 
 \plotimage{\evaldir/noise_growth.png}{0.34}{}
 
@@ -175,10 +175,10 @@ worsen at growth rate $0.0003$
 
 \plotimage{\evaldir/failure_sensor.png}{0.34}{}
 
-Similairly as per the experiment before, the figure abose shows that sensor "vy" is a clear outlier in how 
+Similarly as per the experiment before, the figure above shows that sensor "vy" is a clear outlier in how 
 much it worsens the episodic returns. 
 
-To explain this, we looked at some actual episodes of Lunarlander with this fault, and the agent visibly loses 
+To explain this, we looked at some actual episodes of LunarLander with this fault, and the agent visibly loses 
 sense of his vertical speed and then rapidly either crashes downwards or accelerates up.
 
 
@@ -204,7 +204,7 @@ actions, activations of the neural network of the agent.
 
 All of our monitor work based on a score, determining how much the Monitor scores the newest observation as an outlier.
 
-We then set a threshold above which the monitor is "set-off". Only the first occurence of this counts in our experiments.
+We then set a threshold above which the monitor is "set-off". Only the first occurrence of this counts in our experiments.
 
 
 The threshold is always set as the $0.95$ quantile on healthy episodes. 
@@ -212,7 +212,7 @@ After a monitor is trained. We sample healthy episodes to get this quantile.
 
 
 This means that we expect the monitor to trigger on $\sim 0.05$ of episodes as a false positive. This doesn't give us any 
-guarantee or prediction about what the monitor's behavour will be on faulty episodes.
+guarantee or prediction about what the monitor's behaviour will be on faulty episodes.
 
 
 
@@ -226,7 +226,7 @@ statistics measured on the healthy episodes (mean, covariance matrix).
 
 The figure above shows a summary of how the monitor performs on each of the two faults. 
 
-First two rows show behavour on healthy episodes. This is to validate false positives (in this case 2/20).
+First two rows show behaviour on healthy episodes. This is to validate false positives (in this case 2/20).
 
 The rest of the rows show monitor behaviour on faulty environment (triggered before fault, after K steps, never).
 
@@ -236,7 +236,7 @@ This monitor served as a baseline upon which we then tried to improve, since thi
 
 \plotimage{/home/papek/noisy-rl/runs/20261209-141322-472087/mahalanobis/20261209-171102-612296/evaluation-20261209-172012-299859/delays.png}{0.20}{}
 
-The above shows delay after which the monitor was trigged.
+The above shows delay after which the monitor was triggered.
 
 
 \subsection{Additional Monitors}
@@ -282,7 +282,7 @@ However, even though improved, it still cannot reliably predict the frozen senso
 
 \plotimage{/home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/summary_sensor.png}{0.26}{}
 
-Figure above simply compares which frozen sensor is hardest to detect. Overall, there aren't significant outlires (maybe besides "angle"
+Figure above simply compares which frozen sensor is hardest to detect. Overall, there aren't significant outliers (maybe besides "angle"
  being slightly easier to detect)
 
 \plotimage{/home/papek/noisy-rl/runs/20261209-141322-472087/mahalanobis/20261209-171102-612296/evaluation-20261209-172012-299859/delays.png}{0.20}{}
@@ -290,7 +290,7 @@ Figure above simply compares which frozen sensor is hardest to detect. Overall, 
 
 
 To visualize the score and how it increases on episodes, below is a visualization of how the monitor score increases 
-throught some episode samples
+throughout some episode samples
 
 
 \plotimage{/home/papek/noisy-rl/runs/20261209-141322-472087/predictor/20261209-153425-029775/evaluation-20261209-153430-967166/noise/scores_noise.png}{1}{}
@@ -300,7 +300,7 @@ throught some episode samples
 \subsection{Mahalanobis on observation differences}
 
 We tried to implement our previous monitors without any knowledge of what the fault could be. This last monitor uses exact same 
-behavour as "Mahalanobis on observation window" but instead of stacked observations uses stack observation deltas, i.e. differences 
+behaviour as "Mahalanobis on observation window" but instead of stacked observations uses stack observation deltas, i.e. differences 
 from prior observation. 
 
 This works very well, but we're unsure if it should be considered "fair" and not overfit on the task, since a frozen sensor
@@ -310,8 +310,6 @@ has deltas always 0, which is a clear outlier.
 \plotimage{/home/papek/noisy-rl/runs/20261209-141322-472087/delta-mahalanobis/20261209-154216-654812/evaluation-20261209-154350-542570/summary.png}{0.26}{}
 \plotimage{/home/papek/noisy-rl/runs/20261209-141322-472087/delta-mahalanobis/20261209-154216-654812/evaluation-20261209-154350-542570/delays.png}{0.26}{}
 
-
-\
 
 
 % observation Mahalanobis,
@@ -371,7 +369,7 @@ Since it's based on difference of predictions, it's easy to extract which sensor
 
 
 Overall the accuracy is low (besides "angle"). However, when we examine the confusion matrix, we see that the model mainly confuses
-sensor with their velocity counterpart. This seems natural, since for instance a frozen "vx" sensor can be missclassified
+sensor with their velocity counterpart. This seems natural, since for instance a frozen "vx" sensor can be misclassified
 as "x".
 
 
