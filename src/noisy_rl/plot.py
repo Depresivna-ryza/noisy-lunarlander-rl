@@ -246,66 +246,41 @@ def comparison_figure(experiment: str, rows: list[Row], healthy: float) -> Figur
         return noise_growth_fixed_onset_figure(rows, healthy)
     if experiment == "failure_sensor":
         return failure_sensor_figure(rows, healthy)
-    onset_experiment = experiment in ("noise_onset", "failure_onset")
-    figure = plt.figure(  # pyright: ignore[reportUnknownMemberType]
-        figsize=(16, 6) if onset_experiment else (10, 5), layout="constrained"
-    )
-    ax = figure.add_subplot(1, 2 if onset_experiment else 1, 1)
-    scatter_ax = figure.add_subplot(1, 2, 2, sharey=ax) if onset_experiment else None
+    if experiment in ("noise_onset", "failure_onset"):
+        return onset_figure(experiment, rows, healthy)
+    figure, ax = plt.subplots(figsize=(10, 5), layout="constrained")
     groups = [
         [row for row in rows if row["condition"] == name]
         for name in dict.fromkeys(row["condition"] for row in rows)
     ]
-    if experiment in ("noise_growth", "noise_fixed"):
-        field = "growth_rate" if experiment == "noise_growth" else "fixed_sigma"
-        groups.sort(key=lambda group: float(group[0][field]))
-        positions = [float(group[0][field]) for group in groups]
-        xlabel = (
-            "Noise growth rate (σ per episode step)"
-            if experiment == "noise_growth"
-            else "Fixed noise standard deviation σ"
-        )
-        if experiment == "noise_growth" and min(positions) > 0:
-            ax.set(xscale="log")
-            ax.set_xticks(positions, [f"{value:g}" for value in positions])  # pyright: ignore[reportUnknownMemberType]
-        title = "Growing sensor noise" if experiment == "noise_growth" else "Fixed sensor noise"
-        noise_label = noise_description(rows)
-        if noise_label:
-            title += f" — {noise_label}"
-        title += f"\n{onset_description(rows)}"
-        if experiment == "noise_fixed":
-            positions = list(range(len(groups)))
-            ax.set_xticks(  # pyright: ignore[reportUnknownMemberType]
-                positions, [f"{float(group[0]['fixed_sigma']):g}" for group in groups]
-            )
-    else:
-        groups.sort(key=lambda group: (int(group[0]["onset_low"]), int(group[0]["onset_high"])))
-        positions = list(range(len(groups)))
-        labels = [f"{group[0]['onset_low']}–{group[0]['onset_high']}" for group in groups]
-        xlabel = "Onset range (episode steps, uniform inclusive)"
-        title = (
-            "Growing noise: onset timing"
-            if experiment == "noise_onset"
-            else "Sensor failure: onset timing"
-        )
-        # Keep episodes ending before onset: they are part of the onset-range experiment.
-        for index, group in enumerate(groups):
-            exposed = sum(int(row["length"]) >= int(row["onset"]) for row in group)
-            labels[index] += f"\n{exposed}/{len(group)} reached onset"
-        ax.set_xticks(positions, labels, fontsize=9)  # pyright: ignore[reportUnknownMemberType]
-        if experiment == "noise_onset":
-            title += f" (growth rate {float(rows[0]['growth_rate']):g})"
-            noise_label = noise_description(rows)
-            if noise_label:
-                title += f" — {noise_label}"
+    field = "growth_rate" if experiment == "noise_growth" else "fixed_sigma"
+    groups.sort(key=lambda group: float(group[0][field]))
+    positions = [float(group[0][field]) for group in groups]
+    xlabel = (
+        "Noise growth rate (σ per episode step)"
+        if experiment == "noise_growth"
+        else "Fixed noise standard deviation σ"
+    )
+    if experiment == "noise_growth" and min(positions) > 0:
+        ax.set(xscale="log")
+        ax.set_xticks(positions, [f"{value:g}" for value in positions])  # pyright: ignore[reportUnknownMemberType]
+    title = "Growing sensor noise" if experiment == "noise_growth" else "Fixed sensor noise"
+    noise_label = noise_description(rows)
+    if noise_label:
+        title += f" — {noise_label}"
+    title += f"\n{onset_description(rows)}"
     if experiment == "noise_fixed":
+        positions = list(range(len(groups)))
+        ax.set_xticks(  # pyright: ignore[reportUnknownMemberType]
+            positions, [f"{float(group[0]['fixed_sigma']):g}" for group in groups]
+        )
         ax.boxplot(  # pyright: ignore[reportUnknownMemberType]
             [[float(row["return_"]) for row in group] for group in groups],
             positions=positions,
             widths=0.7,
             patch_artist=True,
             manage_ticks=False,
-            showfliers=False,  # All episodes are already drawn as dots below.
+            showfliers=False,
             boxprops={"facecolor": "#0072B240", "edgecolor": BLUE},
             medianprops={"color": BLUE, "linewidth": 2},
         )
@@ -329,33 +304,9 @@ def comparison_figure(experiment: str, rows: list[Row], healthy: float) -> Figur
             s=18,
         )
     ax.set(title=title, xlabel=xlabel, ylabel="Episode return")
-    if scatter_ax is not None:
-        figure.suptitle(title)  # pyright: ignore[reportUnknownMemberType]
-        ax.set(title="Grouped by onset range")
-        for reached, marker, color, label in (
-            (True, "o", BLUE, "Reached onset"),
-            (False, "x", "0.5", "Ended before onset"),
-        ):
-            selected = [row for row in rows if (int(row["length"]) >= int(row["onset"])) == reached]
-            if selected:
-                scatter_ax.scatter(  # pyright: ignore[reportUnknownMemberType]
-                    [int(row["onset"]) for row in selected],
-                    [float(row["return_"]) for row in selected],
-                    marker=marker,
-                    color=color,
-                    alpha=0.6,
-                    s=25,
-                    label=label,
-                )
-        scatter_ax.set(
-            title="Individual episodes by sampled onset",
-            xlabel="Sampled onset (episode steps)",
-            xlim=(0, None),
-        )
-    for panel in figure.axes:
-        panel.axhline(healthy, color="0.4", linestyle="--", label="Healthy mean")  # pyright: ignore[reportUnknownMemberType]
-        panel.axhline(200, color="0.6", linestyle=":", label="Score = 200")  # pyright: ignore[reportUnknownMemberType]
-        panel.legend(fontsize=8)  # pyright: ignore[reportUnknownMemberType]
+    ax.axhline(healthy, color="0.4", linestyle="--", label="Healthy mean")  # pyright: ignore[reportUnknownMemberType]
+    ax.axhline(200, color="0.6", linestyle=":", label="Score = 200")  # pyright: ignore[reportUnknownMemberType]
+    ax.legend(fontsize=8)  # pyright: ignore[reportUnknownMemberType]
     caption = "Dots: individual episodes; whiskers: ±1 SD. Faults reset each episode."
     if experiment == "noise_fixed":
         caption = (
@@ -363,6 +314,47 @@ def comparison_figure(experiment: str, rows: list[Row], healthy: float) -> Figur
             "Faults reset each episode."
         )
     figure.supxlabel(caption, fontsize=9, color="0.35")  # pyright: ignore[reportUnknownMemberType]
+    return figure
+
+
+def onset_figure(experiment: str, rows: list[Row], healthy: float) -> Figure:
+    figure, ax = plt.subplots(figsize=(10, 5), layout="constrained")
+    title = (
+        "Growing noise: onset timing"
+        if experiment == "noise_onset"
+        else "Sensor failure: onset timing"
+    )
+    if experiment == "noise_onset":
+        title += f" (growth rate {float(rows[0]['growth_rate']):g})"
+        if noise_description(rows):
+            title += f" — {noise_description(rows)}"
+    for reached, marker, color, label in (
+        (True, "o", BLUE, "Reached onset"),
+        (False, "x", "0.5", "Ended before onset"),
+    ):
+        selected = [row for row in rows if (int(row["length"]) >= int(row["onset"])) == reached]
+        if selected:
+            ax.scatter(  # pyright: ignore[reportUnknownMemberType]
+                [int(row["onset"]) for row in selected],
+                [float(row["return_"]) for row in selected],
+                marker=marker,
+                color=color,
+                alpha=0.6,
+                s=25,
+                label=label,
+            )
+    ax.axhline(healthy, color="0.4", linestyle="--", label="Healthy mean")  # pyright: ignore[reportUnknownMemberType]
+    ax.axhline(200, color="0.6", linestyle=":", label="Score = 200")  # pyright: ignore[reportUnknownMemberType]
+    ax.set(
+        title=title, xlabel="Sampled onset (episode steps)", ylabel="Episode return", xlim=(0, None)
+    )
+    ax.legend(fontsize=8)  # pyright: ignore[reportUnknownMemberType]
+    figure.supxlabel(  # pyright: ignore[reportUnknownMemberType]
+        "Markers: individual episodes, including episodes ending before onset. "
+        "Faults reset each episode.",
+        fontsize=9,
+        color="0.35",
+    )
     return figure
 
 

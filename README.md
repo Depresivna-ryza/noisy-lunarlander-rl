@@ -260,8 +260,13 @@ The run's `training-evaluation/` folder contains `evaluations.npz` and `best_mod
 selected by highest mean evaluation reward. `agent.zip` remains the final training checkpoint.
 
 To plot an older evaluation, set `RESULTS` in `src/noisy_rl/plot.py` or call `plot(path)` with its CSV path.
-Evaluation uses 100 episodes per condition. `src/noisy_rl/plot.py` writes a separate file for each
-experiment present in the CSV:
+Evaluation uses 100 episodes per condition and runs independent conditions in parallel
+using up to eight worker processes.
+Each worker loads the saved model once and uses one PyTorch thread. Set `WORKERS` in
+`src/noisy_rl/evaluate.py` to control parallelism, or use `WORKERS = 1` for serial evaluation.
+Seeds and CSV row order are the same in both modes; settings record the worker count.
+
+`src/noisy_rl/plot.py` writes a separate file for each experiment present in the CSV:
 
 | Experiment | Plot file | Comparison |
 | --- | --- | --- |
@@ -270,8 +275,8 @@ experiment present in the CSV:
 | Noise growth at step 100 | `noise_growth_fixed_onset.png` | Episode-return scatter, 30 reproducible log-uniform rates from 0.00001 to 0.1 |
 | Fixed noise sigmas | `noise_fixed.png` | Boxplots of return for each fixed σ, sampled onset |
 | Failure of each sensor | `failure_sensor.png` | Return boxplots per frozen sensor, sampled onset |
-| Noise onset ranges | `noise_onset.png` | Grouped returns and scatter versus sampled onset, fixed growth rate |
-| Failure onset ranges | `failure_onset.png` | Grouped returns and scatter versus sampled onset, random sensor |
+| Noise onset ranges | `noise_onset.png` | Episode-return scatter versus sampled onset, fixed growth rate |
+| Failure onset ranges | `failure_onset.png` | Episode-return scatter versus sampled onset, random sensor |
 | Fault onset heatmap | `fault_onset_heatmap.png` | Side-by-side mean return and landing success rate by onset range and condition; sample counts in footer |
 
 `fault_summary.png` adds three boxplots for healthy, noise, and failure returns. It pools
@@ -287,11 +292,10 @@ plotted point, error bar, outlier, and reference line. The healthy histogram, ou
 bars, and heatmap use their own scales.
 
 Comparison plots show individual episodes and the healthy mean. Fixed-sigma boxplots show
-the middle 50%, medians, and whiskers extending to observations within 1.5 × IQR; other grouped comparisons show mean ± one
-standard deviation. Each onset figure has two panels with the same return scale: grouped
-returns by onset range and individual returns against the sampled onset in episode steps.
-The scatter distinguishes episodes that reached onset from those ending beforehand.
-Onset plots include all episodes and show how many reached the sampled onset.
+the middle 50%, medians, and whiskers extending to observations within 1.5 × IQR; other
+grouped comparisons show mean ± one standard deviation. Each onset figure shows only
+individual returns against the sampled onset in episode steps. Markers distinguish episodes
+that reached onset from those ending beforehand. All episodes remain included.
 Episodes that finish before onset are valid outcomes of those ranges, so they remain in the
 summary. Plotting expects the new CSV schema; rerun evaluation for older results.
 

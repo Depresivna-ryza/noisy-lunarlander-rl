@@ -2,10 +2,14 @@
 
 import csv
 import json
+import os
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime
+from functools import partial
 from itertools import pairwise
 from math import log10
+from multiprocessing import get_context
 from pathlib import Path
 from random import Random
 from statistics import mean, stdev
@@ -19,6 +23,7 @@ from noisy_rl.faults import SENSORS, Fault, Outcome, SensorFault, make_lander, s
 MODEL: Path | None = None
 SEED = 1000
 EPISODES = 100  # Same environment/fault seeds for every condition.
+WORKERS = min(8, os.cpu_count() or 1)
 GROWTH_RATES = (0.00001, 0.00003, 0.0001, 0.0003, 0.001, 0.003, 0.01, 0.03)
 NOISE_LEVELS = (0.01, 0.03, 0.06, 0.1, 0.15, 0.2, 0.45, 0.6)
 ONSET_RANGES = ((0, 0), (0, 100), (100, 300), (300, 600), (600, 1000))
@@ -58,17 +63,33 @@ class Episode:
     sigma_end: float
 
 
+@dataclass(frozen=True)
+class Condition:
+    experiment: str
+    name: str
+    mode: Fault
+    onset_range: tuple[int, int] = (0, 1000)
+    growth_rate: float = 0.00001
+    fixed_sigma: float | None = None
+    sensor: int | None = None
+    pink_noise: bool = False
+
+
+_worker_agent: Agent | None = None
+
+
 def rollout(
     agent: Agent,
     env: SensorFault,
     experiment: str,
     condition: str,
     episodes: int,
+    seed_start: int | None = None,
 ) -> list[Episode]:
     rows: list[Episode] = []
     try:
         for episode in range(episodes):
-            seed = SEED + episode
+            seed = (SEED if seed_start is None else seed_start) + episode
             observation, info = env.reset(seed=seed)
             total, length = 0.0, 0
             terminated, truncated = False, False
@@ -119,27 +140,18 @@ def report(condition: str, rows: list[Episode]) -> None:
     )
 
 
-def evaluate(path: Path | None = MODEL) -> Path:
-    torch.set_num_threads(1)
-    path = model_path(path)
-    agent = load_agent(path)
-    folder = path.parent / f"evaluation-{datetime.now():%Y%m%d-%H%M%S-%f}"
-    folder.mkdir()
-    rows = rollout(agent, SensorFault(make_lander(), "healthy"), "healthy", "healthy", EPISODES)
-    sampled_rates = sample_growth_rates()
+def conditions(sampled_rates: list[float]) -> list[Condition]:
+    specifications = [Condition("healthy", "healthy", "healthy")]
     for rate in sampled_rates:
-        rows += rollout(
-            agent,
-            SensorFault(
-                make_lander(),
+        specifications.append(
+            Condition(
+                "noise_growth_fixed_onset",
+                f"growth_{rate}",
                 "noise",
                 onset_range=FIXED_ONSET,
                 growth_rate=rate,
                 pink_noise=PINK_NOISE,
-            ),
-            "noise_growth_fixed_onset",
-            f"growth_{rate}",
-            EPISODES,
+            )
         )
     heatmap_conditions: list[tuple[Fault, int | None, str]] = [
         ("healthy", None, "healthy"),
@@ -148,71 +160,127 @@ def evaluate(path: Path | None = MODEL) -> Path:
     ]
     for onset in HEATMAP_ONSET_RANGES:
         for mode, sensor, name in heatmap_conditions:
-            rows += rollout(
-                agent,
-                SensorFault(
-                    make_lander(),
+            specifications.append(
+                Condition(
+                    "fault_onset_heatmap",
+                    f"{name}_onset_{onset[0]}_{onset[1]}",
                     mode,
                     onset_range=onset,
                     sensor=sensor,
                     growth_rate=GROWTH_RATE,
                     pink_noise=PINK_NOISE if mode == "noise" else False,
-                ),
-                "fault_onset_heatmap",
-                f"{name}_onset_{onset[0]}_{onset[1]}",
-                EPISODES,
+                )
             )
     for rate in GROWTH_RATES:
-        rows += rollout(
-            agent,
-            SensorFault(
-                make_lander(),
+        specifications.append(
+            Condition(
+                "noise_growth",
+                f"growth_{rate}",
                 "noise",
                 onset_range=(0, 400),
                 growth_rate=rate,
                 pink_noise=PINK_NOISE,
-            ),
-            "noise_growth",
-            f"growth_{rate}",
-            EPISODES,
+            )
         )
     for sigma in NOISE_LEVELS:
-        rows += rollout(
-            agent,
-            SensorFault(
-                make_lander(),
+        specifications.append(
+            Condition(
+                "noise_fixed",
+                f"sigma_{sigma}",
                 "noise",
                 onset_range=(0, 400),
                 fixed_sigma=sigma,
                 pink_noise=PINK_NOISE,
-            ),
-            "noise_fixed",
-            f"sigma_{sigma}",
-            EPISODES,
+            )
         )
     for sensor, name in enumerate(SENSORS):
-        rows += rollout(
-            agent,
-            SensorFault(make_lander(), "failure", onset_range=(0, 400), sensor=sensor),
-            "failure_sensor",
-            name,
-            EPISODES,
+        specifications.append(
+            Condition(
+                "failure_sensor",
+                name,
+                "failure",
+                onset_range=(0, 400),
+                sensor=sensor,
+            )
         )
-    for mode in ("noise", "failure"):
+    modes: tuple[Fault, ...] = ("noise", "failure")
+    for mode in modes:
         for onset in ONSET_RANGES:
-            rows += rollout(
-                agent,
-                SensorFault(
-                    make_lander(),
+            specifications.append(
+                Condition(
+                    f"{mode}_onset",
+                    f"onset_{onset[0]}_{onset[1]}",
                     mode,
                     onset_range=onset,
                     growth_rate=GROWTH_RATE,
                     pink_noise=PINK_NOISE if mode == "noise" else False,
-                ),
-                f"{mode}_onset",
-                f"onset_{onset[0]}_{onset[1]}",
-                EPISODES,
+                )
             )
+    return specifications
+
+
+def run_condition(
+    agent: Agent, specification: Condition, episodes: int, seed: int
+) -> list[Episode]:
+    env = SensorFault(
+        make_lander(),
+        specification.mode,
+        onset_range=specification.onset_range,
+        growth_rate=specification.growth_rate,
+        fixed_sigma=specification.fixed_sigma,
+        sensor=specification.sensor,
+        pink_noise=specification.pink_noise,
+    )
+    return rollout(agent, env, specification.experiment, specification.name, episodes, seed)
+
+
+def initialize_worker(path: Path) -> None:
+    global _worker_agent
+    # Spawn fresh processes instead of inheriting PyTorch's thread state via fork.
+    torch.set_num_threads(1)
+    _worker_agent = load_agent(path)
+
+
+def worker_condition(specification: Condition, episodes: int, seed: int) -> list[Episode]:
+    if _worker_agent is None:
+        raise RuntimeError("Evaluation worker has no agent")
+    return run_condition(_worker_agent, specification, episodes, seed)
+
+
+def evaluate(path: Path | None = MODEL) -> Path:
+    if WORKERS < 1 or EPISODES < 1:
+        raise ValueError("WORKERS and EPISODES must be positive")
+    path = model_path(path)
+    sampled_rates = sample_growth_rates()
+    specifications = conditions(sampled_rates)
+    workers = min(WORKERS, len(specifications))
+    folder = path.parent / f"evaluation-{datetime.now():%Y%m%d-%H%M%S-%f}"
+    folder.mkdir()
+    print(f"Evaluating {len(specifications)} conditions with {workers} worker(s)", flush=True)
+    if workers == 1:
+        torch.set_num_threads(1)
+        agent = load_agent(path)
+        rows = [
+            row
+            for specification in specifications
+            for row in run_condition(agent, specification, EPISODES, SEED)
+        ]
+    else:
+        with ProcessPoolExecutor(
+            max_workers=workers,
+            mp_context=get_context("spawn"),
+            initializer=initialize_worker,
+            initargs=(path.resolve(),),
+        ) as pool:
+            # map keeps CSV ordering stable even when workers finish out of order.
+            rows = [
+                row
+                for group in pool.map(
+                    partial(worker_condition, episodes=EPISODES, seed=SEED),
+                    specifications,
+                )
+                for row in group
+            ]
     output = folder / "episodes.csv"
     with output.open("w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(asdict(rows[0])))
@@ -222,6 +290,7 @@ def evaluate(path: Path | None = MODEL) -> Path:
         "model": str(path.resolve()),
         "seed": SEED,
         "episodes": EPISODES,
+        "workers": workers,
         "growth_rates": GROWTH_RATES,
         "noise_levels": NOISE_LEVELS,
         "onset_ranges": ONSET_RANGES,

@@ -21,7 +21,6 @@ from noisy_rl.plot import (
     onset_description,
     plot,
     plot_training,
-    score_summary,
 )
 
 
@@ -370,14 +369,13 @@ def test_fixed_noise_boxplot_handles_single_or_constant_returns(values: list[flo
 def test_onset_scatter_uses_each_sampled_onset(experiment: str) -> None:
     rows = [row for row in sample_rows() if row["experiment"] == experiment]
     figure = comparison_figure(experiment, rows, healthy=150)
-    assert len(figure.axes) == 2
-    left, right = figure.axes
-    assert left.get_ylim() == right.get_ylim()
-    offsets = np.concatenate([collection.get_offsets() for collection in right.collections])
+    assert len(figure.axes) == 1
+    ax = figure.axes[0]
+    offsets = np.concatenate([collection.get_offsets() for collection in ax.collections])
     assert sorted((float(x), float(y)) for x, y in offsets) == sorted(
         (int(row["onset"]), float(row["return_"])) for row in rows
     )
-    assert right.get_xlabel() == "Sampled onset (episode steps)"
+    assert ax.get_xlabel() == "Sampled onset (episode steps)"
     plt.close(figure)
 
 
@@ -401,13 +399,14 @@ def test_comparison_describes_recorded_onset_range(experiment: str) -> None:
 
 def test_onset_plot_includes_episodes_ending_before_fault() -> None:
     rows = [row for row in sample_rows() if row["experiment"] == "failure_onset"]
-    with patch("noisy_rl.plot.score_summary", wraps=score_summary) as summaries:
-        figure = comparison_figure("failure_onset", rows, healthy=150)
-    assert sum(len(call.args[0]) for call in summaries.call_args_list) == len(rows)
-    assert [text.get_text().split("\n")[1] for text in figure.axes[0].get_xticklabels()] == [
-        "2/2 reached onset",
-        "0/2 reached onset",
-    ]
+    figure = comparison_figure("failure_onset", rows, healthy=150)
+    assert {
+        collection.get_label(): len(np.asarray(collection.get_offsets()))
+        for collection in figure.axes[0].collections
+    } == {
+        "Reached onset": 2,
+        "Ended before onset": 2,
+    }
     plt.close(figure)
 
 
