@@ -1,5 +1,3 @@
-"""The small SB3-specific seam: construction, persistence, and action selection."""
-
 from pathlib import Path
 
 import numpy as np

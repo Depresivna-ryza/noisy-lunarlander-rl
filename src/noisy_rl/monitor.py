@@ -1,5 +1,3 @@
-"""Observation/action-only interface shared by runtime monitors."""
-
 import json
 from dataclasses import dataclass
 from pathlib import Path

@@ -1,5 +1,3 @@
-"""Create one figure per experiment from a saved evaluation CSV."""
-
 import csv
 from collections import deque
 from math import ceil, floor, isfinite, log10

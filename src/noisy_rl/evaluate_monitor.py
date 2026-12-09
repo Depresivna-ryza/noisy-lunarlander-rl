@@ -1,5 +1,3 @@
-"""Evaluate a saved monitor on healthy sensors, growing noise, and frozen sensors."""
-
 import csv
 import json
 import os

@@ -1,5 +1,3 @@
-"""Train and save a healthy-only monitor for a saved PPO agent."""
-
 from argparse import ArgumentParser
 from datetime import datetime
 from pathlib import Path

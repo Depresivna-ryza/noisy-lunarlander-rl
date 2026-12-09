@@ -1,5 +1,3 @@
-"""Evaluate one saved agent on episode-local sensor-fault experiments."""
-
 import csv
 import json
 import os
@@ -37,7 +35,7 @@ HEATMAP_ONSET_RANGES = tuple(pairwise(HEATMAP_ONSET_THRESHOLDS))
 
 
 def sample_growth_rates() -> list[float]:
-    """Sample reproducible log-uniform rates so each order of magnitude is represented."""
+    """Sample growth rates for finding a good value"""
     rng = Random(SEED)
     low, high = (log10(value) for value in FIXED_ONSET_GROWTH_BOUNDS)
     return sorted(10 ** rng.uniform(low, high) for _ in range(FIXED_ONSET_GROWTH_SAMPLES))

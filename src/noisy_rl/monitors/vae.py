@@ -1,5 +1,3 @@
-"""Healthy-only conditional VAE over windows of continuous sensors and actions."""
-
 from collections import deque
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -61,7 +59,7 @@ class ConditionalVAE(nn.Module):
         log_variance = self.log_variance(encoded)
         latent = mean
         if self.training:
-            latent = mean + torch.exp(0.5 * log_variance) * torch.randn_like(mean)
+            latent = mean + torch.exp(0.5 * log_variance) * torch.randn_like(mean) # reparameterization trick
         reconstruction = self.decoder(torch.cat((latent, context), dim=1))
         return reconstruction.reshape_as(observations), mean, log_variance
 

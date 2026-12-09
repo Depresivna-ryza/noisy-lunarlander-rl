@@ -1,5 +1,3 @@
-"""Healthy-only next-observation prediction from observation/action histories."""
-
 from collections import deque
 from dataclasses import asdict, dataclass
 from pathlib import Path

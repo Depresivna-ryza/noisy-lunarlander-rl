@@ -1,5 +1,3 @@
-"""One Gaussian over the six continuous sensors, fitted only on healthy episodes."""
-
 from pathlib import Path
 from typing import cast
 
@@ -40,12 +38,6 @@ def healthy_episodes(agent: Agent, episodes: int, seed: int) -> list[Matrix]:
 
 
 class MahalanobisMonitor(Monitor):
-    """Call train() or load() before inference. Actions are deliberately unused.
-
-    reset/step retain the latest prediction, but scores have no temporal memory.
-    Scores are Mahalanobis distances, not squared distances or probabilities.
-    """
-
     name = "mahalanobis"
 
     mean: Matrix

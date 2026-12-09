@@ -1,5 +1,3 @@
-"""Healthy observation/action trajectories for training temporal monitors."""
-
 import numpy as np
 import torch
 from torch import Tensor

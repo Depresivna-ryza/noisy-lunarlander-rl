@@ -1,12 +1,3 @@
-"""Mahalanobis distance on a window of the last WINDOW observations.
-
-This is the observation-only Mahalanobis monitor with history: the feature stacks
-the last WINDOW six-sensor observations in time order. The joint Gaussian models
-how the sensors normally move together, so a frozen sensor that disagrees with the
-others, or a noisy sensor's inflated step-to-step change, becomes an unusual
-window rather than just an unusual single state.
-"""
-
 from collections import deque
 from pathlib import Path
 from typing import cast

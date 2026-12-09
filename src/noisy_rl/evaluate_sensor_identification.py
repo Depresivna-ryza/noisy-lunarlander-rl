@@ -1,5 +1,3 @@
-"""Evaluate frozen-sensor identification from a saved predictor's feature errors."""
-
 import csv
 import json
 from dataclasses import asdict, dataclass

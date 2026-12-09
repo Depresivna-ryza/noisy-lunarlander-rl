@@ -1,11 +1,3 @@
-"""Mahalanobis distance on a window of the last WINDOW observation increments.
-
-A frozen sensor keeps its value constant while the other five keep moving, so the
-step-to-step increments expose the failure much earlier than the raw levels do. The
-feature stacks the last WINDOW six-sensor increments; the joint Gaussian models
-healthy dynamics, and the threshold is calibrated from healthy episode maxima.
-"""
-
 from collections import deque
 from pathlib import Path
 from typing import cast

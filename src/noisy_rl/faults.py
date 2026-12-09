@@ -1,5 +1,3 @@
-"""Sensor faults progress within an episode and restart on every reset."""
-
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Literal, cast

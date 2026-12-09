@@ -1,12 +1,3 @@
-"""One Gaussian over one of two policy-network sites, fitted only on healthy episodes.
-
-The concatenated actor and critic latents (latent_pi + latent_vf) are the strong
-site: both trained representations react to a state becoming unusual, and the pair
-flagged faults earlier than either alone. The action logits are the deliberately
-weak control: only four decision-level values, which move too late to catch a
-degrading sensor.
-"""
-
 from pathlib import Path
 from typing import cast
 

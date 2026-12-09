@@ -1,5 +1,3 @@
-"""Edit these constants, then run `uv run train`."""
-
 import json
 from datetime import datetime
 from pathlib import Path
@@ -65,7 +63,7 @@ def train(checkpoint: Path | None = CHECKPOINT) -> Path:
             agent = new_agent(env, SEED, DEVICE)
         else:
             agent = load_agent(checkpoint, env=env, device=DEVICE)
-        start_step = 0 if checkpoint is None else cast(int, agent.num_timesteps)  # pyright: ignore[reportUnknownMemberType]
+        start_step = 0 if checkpoint is None else agent.num_timesteps # pyright: ignore[reportUnknownMemberType]
         settings = {
             "seed": SEED,
             "device": DEVICE,
