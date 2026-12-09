@@ -46,10 +46,27 @@ uv run python train_monitor.py
 uv run python evaluate_monitor.py
 ```
 
-`train_monitor.py` selects `"vae"` by default. Set `MONITOR_TYPE` to `"mahalanobis"`
-to train the Gaussian baseline. Both use only healthy episodes from the saved agent.
+`train_monitor.py` selects `"predictor"` by default. Set `MONITOR_TYPE` to `"vae"`
+or `"mahalanobis"` to train the reconstruction or Gaussian baseline. All three train
+using only healthy episodes from the saved agent.
 `MODEL` selects an agent; `None` uses the latest training folder. Evaluation loads the
 latest monitor in that agent's folder, or the checkpoint specified by `MONITOR`.
+
+`predictor.py` contains a deterministic next-observation predictor. Configure it through
+`PREDICTOR_CONFIG` in `train_monitor.py`. A two-layer MLP (128 ReLU units per layer)
+takes 16 past observations, including both leg-contact flags, and 16 one-hot actions.
+The last action leads to the target observation, which never enters its own prediction
+input. The output is all eight next-observation readings. Training minimizes standardized
+MSE. Each channel's prediction error is divided by its healthy training error RMS before
+computing the mean squared error across all eight features. This keeps hard-to-predict
+channels from dominating the score. The alarm score is a causal average over the latest
+32 prediction errors (`score_window`), so brief healthy spikes have less influence on the
+threshold than sustained errors. Missing scores at episode start count as zero.
+Observation normalization and error scales use healthy training data, with a minimum
+scale of 1e-8 for constant features. The initial observation and first 15 action steps have score zero;
+the first prediction is scored after action 16. History resets each episode. Received
+observations always enter subsequent history, even after an alarm. Sustained faults may
+become predictable and stop raising alarms; detection performance requires evaluation.
 
 `vae.py` contains the complete VAE monitor, including collection, fitting, calibration,
 and checkpoint persistence. Change `VAE_CONFIG` in `train_monitor.py` to configure it.
@@ -62,15 +79,50 @@ cannot raise an alarm. History never crosses episode boundaries.
 Normalization and network weights use 100 healthy training episodes. A separate 200 healthy
 episodes set the threshold at the 95th percentile of episode maximum scores. Each episode
 contributes one maximum regardless of its length. This targets a 5% healthy episode alarm
-rate; the rate on unseen episodes is an estimate, not a guarantee. VAE calibration episodes
-shorter than a complete window contribute a maximum of zero because they cannot alarm.
+rate; the rate on unseen episodes is an estimate, not a guarantee. Temporal-monitor
+calibration episodes without a complete input and scoring target contribute a maximum
+of zero because they cannot alarm.
 Alarms use strict `score > threshold` without latching. Temporal context may help detect frozen sensors;
 detection quality must be measured rather than assumed.
 
-Monitor checkpoints, settings, evaluation CSVs, and plots stay under `runs/`. VAE checkpoints
-use `monitor.pt`; Mahalanobis uses `monitor.npz`. Existing checkpoints retain their saved
-thresholds; retrain or call `monitor.calibrate(agent)` and save to apply the new calibration.
-Evaluation accepts either format and reports healthy alarms and post-onset detection delays for noise and each frozen sensor.
+Monitor checkpoints, settings, evaluation CSVs, and plots stay under `runs/`. Predictor
+and VAE checkpoints use `monitor.pt` (predictor checkpoints identify their monitor type);
+Mahalanobis uses `monitor.npz`. Existing checkpoints retain their saved thresholds;
+retrain or call `monitor.calibrate(agent)` and save to apply the new calibration.
+Older predictor checkpoints retain their original unaveraged, observation-standardized
+score. Retrain to fit healthy error scales and enable the new scoring defaults.
+Evaluation accepts all three monitors, including older VAE checkpoints, and reports
+healthy alarms and post-onset detection delays for noise and each frozen sensor.
+
+## Sensor identification
+
+Run `uv run python evaluate_sensor_identification.py` to test which frozen sensor the
+predictor identifies when it raises an alarm. The script selects the latest predictor
+checkpoint for `MODEL`, or the explicit `MONITOR` path. Defaults are 20 complete episodes
+per sensor, paired seeds starting at 50000, and fault onset at step 100.
+
+The agent and monitor run normally until each episode terminates or truncates. At the
+first post-onset alarm, the script makes one sensor prediction from the largest mean
+normalized prediction error over the monitor's rolling score window. Only observations
+available at that alarm are used. All eight features contribute to the alarm; the six
+faultable continuous sensors are identification candidates. Fault labels and onset are
+evaluator metadata and never enter the prediction model. Earlier false alarms are
+recorded separately; episodes without a post-onset alarm are excluded from classification.
+
+There is one evaluation: **identification accuracy among detected faults**. Per-sensor
+accuracy is correct guesses divided by detected episodes for that true sensor. Sensors
+with no detected episodes show N/A. Missed faults do not enter any accuracy denominator
+or confusion-matrix cell. Use `evaluate_monitor.py` to evaluate missed faults and healthy
+false alarms separately.
+
+Outputs are saved beside the checkpoint under `identification-*/`:
+
+- `classification.png`: one annotated confusion matrix and a per-sensor accuracy plot.
+- `metrics.json`: overall accuracy, confusion counts, per-sensor accuracy and support,
+  plus the numbers of included and excluded episodes.
+- `episodes.csv`: detected episodes only, with the true and predicted sensor, alarm step,
+  episode length, and whether an alarm occurred before onset.
+- `settings.json`: onset, seeds, monitor configuration, threshold, and evaluation rule.
 
 ## Weights & Biases
 

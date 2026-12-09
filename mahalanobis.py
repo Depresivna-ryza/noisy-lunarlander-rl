@@ -10,7 +10,7 @@ from agent import Agent, choose_action
 from faults import Observation, make_lander
 from monitor import Monitor, Prediction
 
-TRAIN_EPISODES = 100
+TRAIN_EPISODES = 1000
 CALIBRATION_EPISODES = 200
 TRAIN_SEED = 10_000
 CALIBRATION_SEED = 20_000

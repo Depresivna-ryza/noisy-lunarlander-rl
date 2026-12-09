@@ -2,11 +2,14 @@
 
 import csv
 import json
+import os
 from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime
+from multiprocessing import get_context
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 import matplotlib
 import torch
@@ -17,9 +20,10 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
 from agent import Agent, choose_action, load_agent, model_path
-from faults import SENSORS, SensorFault, make_lander
+from faults import SENSORS, Fault, SensorFault, make_lander
 from mahalanobis import MahalanobisMonitor
 from monitor import Monitor
+from predictor import PredictorMonitor
 from vae import VAEMonitor
 
 MODEL: Path | None = None
@@ -28,6 +32,10 @@ EPISODES = 20
 SEED = 30_000
 ONSET_RANGE = (0, 400)
 GROWTH_RATE_SIGMA = 0.001
+WORKERS = min(8, os.cpu_count() or 1)
+
+_worker_monitor: Monitor | None = None
+_worker_agent: Agent | None = None
 
 
 type Outcome = Literal["landed", "crash_or_outside", "timeout"]
@@ -258,25 +266,52 @@ def delay_figure(cases: dict[str, list[Episode]]) -> Figure:
     return figure
 
 
-def evaluate(monitor: Monitor, agent: Agent, folder: Path) -> Path:
-    folder.mkdir()
-    healthy_traces, healthy_episodes = rollout(
-        monitor, agent, SensorFault(make_lander(), "healthy"), "healthy"
+def _condition(
+    specification: tuple[str, Fault, int | None],
+) -> tuple[str, list[Trace], list[Episode]]:
+    monitor = _worker_monitor
+    agent = _worker_agent
+    if monitor is None or agent is None:
+        raise RuntimeError("evaluation worker has no monitor.")
+    condition, mode, sensor = specification
+    env = SensorFault(
+        make_lander(),
+        mode,
+        onset_range=ONSET_RANGE,
+        growth_rate=GROWTH_RATE_SIGMA,
+        sensor=sensor,
     )
+    traces, episodes = rollout(monitor, agent, env, condition)
+    return condition, traces, episodes
+
+
+def evaluate(monitor: Monitor, agent: Agent, folder: Path) -> Path:
+    """Shared evaluator; each condition runs in its own worker process."""
+    global _worker_monitor, _worker_agent
+    _worker_monitor, _worker_agent = monitor, agent
+    specifications: list[tuple[str, Fault, int | None]] = [
+        ("healthy", "healthy", None),
+        ("noise", "noise", None),
+        *((name, "failure", sensor) for sensor, name in enumerate(SENSORS)),
+    ]
+    with ProcessPoolExecutor(
+        max_workers=min(WORKERS, len(specifications)),
+        mp_context=get_context("fork"),
+    ) as pool:
+        outcomes = {
+            condition: (traces, episodes)
+            for condition, traces, episodes in pool.map(_condition, specifications)
+        }
+    _worker_monitor, _worker_agent = None, None
+    folder.mkdir()
+    healthy_traces, healthy_episodes = outcomes["healthy"]
     cases: dict[str, list[Episode]] = {}
     for case in ("noise", "failure"):
         traces = healthy_traces.copy()
         episodes = healthy_episodes.copy()
-        sensors = [(None, "noise")] if case == "noise" else list(enumerate(SENSORS))
-        for sensor, condition in sensors:
-            env = SensorFault(
-                make_lander(),
-                "noise" if case == "noise" else "failure",
-                onset_range=ONSET_RANGE,
-                growth_rate=GROWTH_RATE_SIGMA,
-                sensor=sensor,
-            )
-            new_traces, new_episodes = rollout(monitor, agent, env, condition)
+        conditions = ["noise"] if case == "noise" else list(SENSORS)
+        for condition in conditions:
+            new_traces, new_episodes = outcomes[condition]
             traces.extend(new_traces)
             episodes.extend(new_episodes)
         output = folder / case
@@ -316,12 +351,21 @@ def evaluate_saved(path: Path | None = MODEL, monitor_path: Path | None = MONITO
             [*path.parent.glob("monitor-*/monitor.npz"), *path.parent.glob("monitor-*/monitor.pt")]
         )
         monitor_path = candidates[-1]
-    monitor = (
-        VAEMonitor.load(monitor_path)
-        if monitor_path.suffix == ".pt"
-        else MahalanobisMonitor.load(monitor_path)
-    )
+    monitor: Monitor
+    if monitor_path.suffix == ".npz":
+        monitor = MahalanobisMonitor.load(monitor_path)
+    else:
+        checkpoint = cast(
+            dict[str, object], torch.load(monitor_path, map_location="cpu", weights_only=True)
+        )
+        monitor = (
+            PredictorMonitor.load(monitor_path)
+            if checkpoint.get("monitor") == "predictor"
+            else VAEMonitor.load(monitor_path)
+        )
     folder = monitor_path.parent / f"evaluation-{datetime.now():%Y%m%d-%H%M%S-%f}"
+
+    # monitor.threshold *= 0.5
     return evaluate(monitor, load_agent(path), folder)
 
 

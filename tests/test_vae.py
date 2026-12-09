@@ -9,10 +9,12 @@ import pytest
 import torch
 
 import evaluate_monitor
+import trajectories
 import vae
 from agent import Agent
 from monitor import Monitor, Prediction
-from vae import ConditionalVAE, Trajectory, VAEConfig, VAEMonitor
+from trajectories import Trajectory
+from vae import ConditionalVAE, VAEConfig, VAEMonitor
 
 
 def fitted_monitor() -> VAEMonitor:
@@ -91,13 +93,13 @@ def test_collection_keeps_reset_terminal_and_connecting_actions() -> None:
         (np.full(8, 2, dtype=np.float32), 0.0, True, False, {}),
     ]
     with (
-        patch.object(vae, "make_lander", return_value=env),
-        patch.object(vae, "choose_action", side_effect=[2, 3]),
+        patch.object(trajectories, "make_lander", return_value=env),
+        patch.object(trajectories, "choose_action", side_effect=[2, 3]),
     ):
-        trajectories = vae.healthy_episodes(cast(Agent, Mock()), 1, 123)
-    observations, actions = trajectories[0]
+        episodes = trajectories.healthy_episodes(cast(Agent, Mock()), 1, 123)
+    observations, actions = episodes[0]
     torch.testing.assert_close(observations[:, 0], torch.tensor([0.0, 1.0, 2.0]))
-    assert observations.shape == (3, 6)
+    assert observations.shape == (3, 8)
     torch.testing.assert_close(actions, torch.tensor([2, 3]))
     env.reset.assert_called_once_with(seed=123)
     env.close.assert_called_once()
@@ -105,7 +107,7 @@ def test_collection_keeps_reset_terminal_and_connecting_actions() -> None:
 
 def test_training_calibration_reproducibility_and_checkpoint(tmp_path: Path) -> None:
     generator = torch.Generator().manual_seed(7)
-    training: list[Trajectory] = [(torch.randn(12, 6, generator=generator), torch.arange(11) % 4)]
+    training: list[Trajectory] = [(torch.randn(12, 8, generator=generator), torch.arange(11) % 4)]
     training[0][0][:, 5] = 2.0  # Constant sensors must have a finite scale.
     calibration: list[Trajectory] = [(training[0][0] + 3, training[0][1])]
     config = VAEConfig(window_size=3, hidden_size=8, latent_size=2, epochs=2, batch_size=4)
@@ -119,7 +121,7 @@ def test_training_calibration_reproducibility_and_checkpoint(tmp_path: Path) -> 
         config.calibration_episodes,
         config.calibration_seed,
     )
-    torch.testing.assert_close(monitor.mean, training[0][0].mean(dim=0))
+    torch.testing.assert_close(monitor.mean, training[0][0][:, :6].mean(dim=0))
     assert monitor.scale[5].item() == pytest.approx(1e-8)
     scores = monitor.scores(*monitor.windows(calibration))
     assert torch.isfinite(scores).all()
@@ -165,6 +167,7 @@ def test_evaluate_saved_dispatches_both_checkpoint_formats(tmp_path: Path, suffi
     checkpoint.touch()
     loader = VAEMonitor if suffix == "pt" else evaluate_monitor.MahalanobisMonitor
     with (
+        patch.object(evaluate_monitor.torch, "load", return_value={}),
         patch.object(loader, "load") as load,
         patch.object(evaluate_monitor, "load_agent"),
         patch.object(evaluate_monitor, "evaluate") as evaluate,
