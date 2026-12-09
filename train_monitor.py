@@ -11,24 +11,36 @@ import torch
 import mahalanobis
 from agent import load_agent, model_path
 from mahalanobis import MahalanobisMonitor
+from predictor import PredictorConfig, PredictorMonitor
 from vae import VAEConfig, VAEMonitor
 
 MODEL: Path | None = None
-MONITOR_TYPE: Literal["mahalanobis", "vae"] = "vae"
+MONITOR_TYPE: Literal["mahalanobis", "vae", "predictor"] = "predictor"
 VAE_CONFIG = VAEConfig()
+PREDICTOR_CONFIG = PredictorConfig()
 
 
-def train(path: Path | None = MODEL, kind: Literal["mahalanobis", "vae"] = MONITOR_TYPE) -> Path:
+def train(
+    path: Path | None = MODEL, kind: Literal["mahalanobis", "vae", "predictor"] = MONITOR_TYPE
+) -> Path:
     torch.set_num_threads(1)
     path = model_path(path)
     agent = load_agent(path)
-    monitor = VAEMonitor(VAE_CONFIG) if kind == "vae" else MahalanobisMonitor()
+    if kind == "predictor":
+        monitor = PredictorMonitor(PREDICTOR_CONFIG)
+    elif kind == "vae":
+        monitor = VAEMonitor(VAE_CONFIG)
+    else:
+        monitor = MahalanobisMonitor()
     monitor.train(agent)
     folder = path.parent / f"monitor-{datetime.now():%Y%m%d-%H%M%S-%f}"
     folder.mkdir()
-    output = folder / ("monitor.pt" if kind == "vae" else "monitor.npz")
+    output = folder / ("monitor.npz" if kind == "mahalanobis" else "monitor.pt")
     monitor.save(output)
-    if isinstance(monitor, VAEMonitor):
+    if isinstance(monitor, PredictorMonitor):
+        parameters = asdict(monitor.config)
+        score = "Causal rolling mean of healthy-error-normalized next-observation MSE"
+    elif isinstance(monitor, VAEMonitor):
         parameters = asdict(monitor.config)
         score = "Newest observation standardized reconstruction MSE (posterior mean)"
     else:
@@ -44,7 +56,7 @@ def train(path: Path | None = MODEL, kind: Literal["mahalanobis", "vae"] = MONIT
     settings = {
         "monitor": type(monitor).__name__,
         "agent": str(path.resolve()),
-        "features": "observation[:6]",
+        "features": "observation[:]" if kind == "predictor" else "observation[:6]",
         "calibration_unit": "healthy_episode_maximum",
         **parameters,
         "score": score,

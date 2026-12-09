@@ -5,14 +5,14 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, TypedDict, cast
 
-import numpy as np
 import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
-from agent import Agent, choose_action
-from faults import Observation, make_lander
+from agent import Agent
+from faults import Observation
 from monitor import Monitor, Prediction
+from trajectories import Trajectory, healthy_episodes
 
 
 @dataclass(frozen=True)
@@ -30,32 +30,6 @@ class VAEConfig:
     calibration_seed: int = 20_000
     model_seed: int = 42
     threshold_quantile: float = 0.95  # Quantile of healthy episode maxima.
-
-
-type Trajectory = tuple[Tensor, Tensor]  # Observations [T, 6], connecting actions [T - 1].
-
-
-def healthy_episodes(agent: Agent, episodes: int, seed: int) -> list[Trajectory]:
-    trajectories: list[Trajectory] = []
-    env = make_lander()
-    try:
-        for episode in range(episodes):
-            observation, _ = env.reset(seed=seed + episode)
-            observations = [observation[:6].copy()]
-            actions: list[int] = []
-            done = False
-            while not done:
-                action = choose_action(agent, observation)
-                observation, _, terminated, truncated, _ = env.step(action)
-                actions.append(action)
-                observations.append(observation[:6].copy())
-                done = terminated or truncated
-            trajectories.append(
-                (torch.tensor(np.stack(observations)), torch.tensor(actions, dtype=torch.long))
-            )
-    finally:
-        env.close()
-    return trajectories
 
 
 class ConditionalVAE(nn.Module):
@@ -129,7 +103,7 @@ class VAEMonitor(Monitor):
         for sensors, controls in trajectories:
             if len(sensors) < size:
                 continue
-            standardized = (sensors - self.mean) / self.scale
+            standardized = (sensors[:, :6] - self.mean) / self.scale
             one_hot = F.one_hot(controls, num_classes=4).float()
             # unfold appends the window dimension; transpose puts time before channels.
             observations.append(standardized.unfold(0, size, 1).transpose(1, 2))
@@ -141,7 +115,7 @@ class VAEMonitor(Monitor):
     def train(self, agent: Agent) -> None:
         config = self.config
         training = healthy_episodes(agent, config.train_episodes, config.train_seed)
-        sensors = torch.cat([observations for observations, _ in training])
+        sensors = torch.cat([observations[:, :6] for observations, _ in training])
         self.mean = sensors.mean(dim=0)
         self.scale = sensors.std(dim=0, unbiased=False).clamp_min(1e-8)
         observations, actions = self.windows(training)
