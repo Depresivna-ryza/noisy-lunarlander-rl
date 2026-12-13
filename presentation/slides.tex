@@ -2,13 +2,12 @@
 % Build from this directory: pdflatex slides.tex (run twice).
 % Requires the mubeamer theme files in this folder and the paratype fonts.
 %
-% 15-minute plan, target 14:10:
-%  1 title 0:20 | 2 study design 0:35 | 3 baseline 1:00 | 4 fault model 1:20
-%  5 noise level 0:55 | 6 severity 1:10 | 7 sensor effects 1:10
-%  8 monitor design 1:05 | 9 Mahalanobis 1:10 | 10 predictor 1:15
-% 11 threshold example 0:50 | 12 delta 0:55 | 13 identification 1:00
-% 14 summary 0:55 | 15 conclusion 0:30
-% Backups: aggregate returns, monitor comparison, score examples.
+% 15-minute plan: main deck target 11:15, discussion material afterwards.
+%  1 title 0:20 | 2 problem 0:50 | 3 environment 0:50 | 4 baseline 1:00
+%  5 fault model 1:20 | 6 noise level 0:50 | 7 severity 0:55
+%  8 monitor design 1:10 | 9 Mahalanobis 1:00 | 10 predictor 1:10
+% 11 delta 0:50 | 12 identification 1:00
+% Discussion: less successful monitors, pink vs white noise, additional plots.
 
 \documentclass[aspectratio=169]{beamer}
 
@@ -28,9 +27,9 @@
 
 \title[Faulty LunarLander]{Runtime Monitoring of Sensor Faults in a PPO LunarLander Agent}
 \subtitle[Fault injection and detection]{Fault injection, impact analysis and healthy-only detection}
-\author[R. Schwarz, M. Hatalčík, M. Kováčik]{Richard Schwarz \and Mário Hatalčík \and Matej Kováčik}
+\author[R. Schwarz et al.]{Richard Schwarz \and Mário Hatalčík \and Matej Kováčik}
 \institute[MU]{Masaryk University}
-\date{\today}
+\date[2026]{\today}
 \subject{Fault injection and runtime monitoring}
 \keywords{reinforcement learning, sensor faults, anomaly detection, LunarLander}
 
@@ -43,38 +42,62 @@
   \maketitle
 \end{frame}
 
-% ---------------------------------------------------------------- overview
-\section[Study design]{Study design}
+% ---------------------------------------------------------------- problem
+\section[Problem]{Problem and approach}
 
-\begin{frame}{Outline}
+\begin{frame}{Problem and approach}
+  \small
+  \begin{columns}[T,onlytextwidth]
+    \column{.32\textwidth}
+      \begin{block}{1. Train agent}
+        \footnotesize PPO policy on LunarLander-v3, trained with healthy
+        observations only.
+      \end{block}
+
+    \column{.32\textwidth}
+      \begin{block}{2. Introduce faults}
+        \footnotesize Growing Gaussian noise or a frozen continuous sensor
+        after a sampled onset.
+      \end{block}
+
+    \column{.32\textwidth}
+      \begin{block}{3. Monitor and detect}
+        \footnotesize Monitor episodes, raise an
+        alarm on anomalies and identify faults.
+      \end{block}
+  \end{columns}
+
+  \vspace{1mm}
+  \begin{center}
+    \includegraphics[width=.92\textwidth,height=.36\textheight,keepaspectratio]{healthy_vs_frozen_panels.jpg}
+  \end{center}
+  {\scriptsize\color{gray}
+  Healthy agent (left) and frozen $v_y$ sensor (right)}
+\end{frame}
+
+% ---------------------------------------------------------------- environment
+\section[Environment]{LunarLander}
+
+\begin{frame}{LunarLander environment}
   \small
   \begin{columns}[T,onlytextwidth]
     \column{.53\textwidth}
-      \begin{enumerate}
-        \item \textbf{Baseline.} Train a PPO policy on the unmodified
-          environment and evaluate it on 100 healthy episodes.
-        \item \textbf{Fault injection.} Apply growing Gaussian noise or freeze
-          one continuous sensor after a sampled onset.
-        \item \textbf{Impact analysis.} Vary fault type, sensor and onset;
-          record episode return and landing success.
-        \item \textbf{Monitoring.} Train detectors on healthy trajectories only;
-          evaluate false alarms and detection delay.
-      \end{enumerate}
+      \begin{itemize}
+        \item \textbf{Observation:} 8 values: $x,y,v_x,v_y$, angle, angular
+          velocity, and two leg-contact flags.
+        \item \textbf{Actions:} 4 discrete: do nothing, fire left engine, fire
+          main engine, fire right engine.
+        \item \textbf{Reward:} $+100$ for landing and $-100$ for a crash;
+          shaping rewards for approach, low speed, upright angle and engine use.
+        \item \textbf{Episode end:} landing, crash, or 1000 steps (timeout).
+      \end{itemize}
 
     \column{.43\textwidth}
-      \begin{block}{Research questions}
-        \footnotesize
-        \textbf{RQ1.} How do growing noise and frozen sensors affect the
-        control performance of the agent?
-
-        \vspace{2mm}
-        \textbf{RQ2.} Can monitors trained only on healthy data detect a fault
-        and identify the affected sensor?
-      \end{block}
-
-      \vspace{1mm}
-      {\footnotesize\color{gray}
-      Faulted episodes are not used in policy training or monitor training.}
+      \includegraphics[width=\textwidth,height=.58\textheight,keepaspectratio]{lunarlander_frame.jpg}
+      \par\vspace{1mm}
+      {\scriptsize\color{gray}
+      Observation, action and reward during one episode; animation available
+      separately.}
   \end{columns}
 \end{frame}
 
@@ -85,10 +108,7 @@
   \small
   \begin{itemize}
     \item PPO (Stable-Baselines3) on LunarLander-v3; RL Zoo hyperparameters.
-    \item Seed 42, 1M steps, 16 parallel environments, learning rate
-      $3\times10^{-4}$, discount $\gamma=0.999$.
-    \item Evaluation on 100 healthy episodes: \textbf{99 landings}, mean return
-      $258.4\pm25.2$, no crashes.
+    \item 1M steps, discount $\gamma=0.999$.
     \item All subsequent faulted evaluations use this agent; no fault data is
       used during training.
   \end{itemize}
@@ -105,21 +125,23 @@
 \begin{frame}{Fault injection model}
   \small
   \begin{columns}[T,onlytextwidth]
-    \column{.47\textwidth}
+    \column{.46\textwidth}
       \begin{itemize}
         \item The wrapper modifies only the six continuous observations
           $x,y,v_x,v_y,\theta,\omega$; leg-contact flags are unchanged.
-        \item One onset $t_0$ is sampled per episode. The fault persists until
-          the episode terminates and resets afterwards.
-        \item A single fault type is active in each episode.
-        \item $t_0\sim\mathrm{Uniform}\{0,\dots,400\}$. The environment allows
-          1000 steps, but the agent usually lands before step 400.
+        \item The fault persists from $t_0$ until the episode terminates and
+          resets afterwards.
+        \item The environment allows 1000 steps, but the agent usually lands
+          before step 400.
       \end{itemize}
-      \vspace{1mm}
-      {\scriptsize\color{gray}
-      Faults apply to all following steps within the episode.}
 
-    \column{.49\textwidth}
+    \column{.50\textwidth}
+      \begin{block}{Fault timing}
+        \footnotesize
+        One onset $t_0\sim\mathrm{Uniform}\{0,\dots,400\}$ per episode; one
+        fault type per episode.
+      \end{block}
+
       \begin{block}{Growing Gaussian noise}
         \footnotesize
         \[
@@ -129,7 +151,6 @@
         \[
           \sigma_t=\sigma\max(0,t-t_0).
         \]
-        All six channels receive noise that increases after onset.
       \end{block}
 
       \begin{block}{Frozen sensor}
@@ -138,184 +159,115 @@
         \[
           o_{t,i}=o_{t_0,i}\quad\text{for all }t\ge t_0.
         \]
-        The remaining five channels are unmodified.
       \end{block}
   \end{columns}
 \end{frame}
 
 \begin{frame}{Selection of the noise growth rate}
   \small
-  \begin{columns}[T,onlytextwidth]
-    \column{.58\textwidth}
-      \includegraphics[width=\textwidth,height=.58\textheight,keepaspectratio]{noise_growth.jpg}
+  Onset fixed at step 100. Growth rates below $10^{-4}$ are close to healthy;
+  above $10^{-2}$ mainly crashes. Reasonable sweet spot: $10^{-3}$. 
 
-    \column{.39\textwidth}
-      \begin{itemize}
-        \item Onset fixed at step 100; growth rate varied from $10^{-5}$ to
-          $10^{-1}$.
-        \item Below $10^{-4}$, returns are close to the healthy distribution.
-        \item Around $3\times10^{-4}$, outcomes divide between landings and
-          crashes.
-        \item Above $10^{-2}$, no successful landings are observed.
-        \item A growth rate of $\sigma=0.001$ was used in all monitor
-          experiments, with onset sampled from 0--400.
-      \end{itemize}
-  \end{columns}
+  \vspace{1mm}
+  \begin{center}
+    \includegraphics[width=.86\textwidth,height=.62\textheight,keepaspectratio]{noise_growth.jpg}
+  \end{center}
 \end{frame}
 
 % ---------------------------------------------------------------- impact
 \section[Impact]{Impact of faults}
 
 \begin{frame}{Fault severity depends on sensor and onset}
-  \footnotesize
-  \begin{itemize}
-    \item Noise at onset 0--50: 0\% landing success, mean return 55.
-    \item Frozen $v_y$ at onset 0--100: at most 1\% landing success.
-    \item Onsets after step 400: 99\% landing success, because most episodes
-      terminate before the fault is reached.
-  \end{itemize}
 
-  \vspace{-1mm}
-  \begin{center}
-    \includegraphics[width=\textwidth,height=.60\textheight,keepaspectratio]{heatmap.jpg}
-  \end{center}
-\end{frame}
-
-\begin{frame}{Frozen vertical velocity causes the largest degradation}
   \small
-  \begin{columns}[T,onlytextwidth]
-    \column{.59\textwidth}
-      \includegraphics[width=\textwidth,height=.58\textheight,keepaspectratio]{frozen_sensors.jpg}
+  Early-onset noise and frozen $v_y$ reduce landing success to near zero;
+  onsets after step 400 leave performance unchanged.
 
-    \column{.38\textwidth}
-      \footnotesize
-      \begin{itemize}
-        \item Freezing $v_y$ lowers the median return to approximately zero;
-          the lower whisker reaches $-180$.
-        \item Freezing $x$, $y$, angle or $\omega$ leaves returns close to the
-          healthy baseline.
-        \item A plausible explanation is the role of vertical velocity in
-          braking; qualitative inspection shows insufficient braking or
-          excessive thrust after the channel is frozen.
-      \end{itemize}
-      \vspace{1mm}
-      {\scriptsize\color{gray}
-      Behavioural observation; the policy's internal use of the signal is not
-      established.}
-  \end{columns}
+  \vspace{1mm}
+  \begin{center}
+    \includegraphics[width=.94\textwidth,height=.64\textheight,keepaspectratio]{heatmap.jpg}
+  \end{center}
 \end{frame}
 
 % ---------------------------------------------------------------- monitors
 \section[Monitors]{Monitors}
 
-\begin{frame}{Monitor design and calibration}
+\begin{frame}{Monitor design and threshold activation}
   \small
-  \begin{alertblock}{Decision rule}
-    Each monitor produces an anomaly score $s_t$ and raises an alarm when
-    $s_t>\tau$. The threshold $\tau$ is the 95th percentile of scores on
-    healthy episodes.
-  \end{alertblock}
-
   \begin{columns}[T,onlytextwidth]
-    \column{.31\textwidth}
-      \begin{block}{Healthy-only training}
-        \footnotesize No fault labels and no anomalous episodes are used. The
-        detector must model normal behaviour without observing the fault.
-      \end{block}
+    \column{.46\textwidth}
+      \begin{minipage}[t]{.48\linewidth}
+        \begin{block}{Score and alarm}
+          \scriptsize Alarm when $s_t>\tau$; $\tau$ is the 95th percentile.
+        \end{block}
+      \end{minipage}\hfill
+      \begin{minipage}[t]{.48\linewidth}
+        \begin{block}{Training data}
+          \scriptsize Healthy episodes only.
+        \end{block}
+      \end{minipage}
 
-    \column{.31\textwidth}
-      \begin{block}{Input restrictions}
-        \footnotesize Degraded observations, actions and network activations.
-        Rewards, true state and onset time are unavailable.
-      \end{block}
+      \vspace{1mm}
+      \begin{minipage}[t]{.48\linewidth}
+        \begin{block}{Inputs}
+          \scriptsize Observations, actions, activations.
+        \end{block}
+      \end{minipage}\hfill
+      \begin{minipage}[t]{.48\linewidth}
+        \begin{block}{Scope}
+          \scriptsize Three detectors; three explored.
+        \end{block}
+      \end{minipage}
 
-    \column{.31\textwidth}
-      \begin{block}{Threshold calibration}
-        \footnotesize The 5\% target is a calibration choice. The baseline
-        still raised alarms on 4 of 20 healthy episodes.
-      \end{block}
+    \column{.51\textwidth}
+      \includegraphics[width=\textwidth,height=.64\textheight,keepaspectratio]{score_noise.jpg}
+      \par\vspace{1mm}
+      {\scriptsize\color{gray}
+      Example: score crosses $\tau$ after onset and raises the first alarm.}
   \end{columns}
-
-  \vspace{1mm}
-  {\footnotesize\color{gray}
-  Additional monitors: activation-distance, observation-window and
-  conditional-VAE detectors.}
 \end{frame}
 
 \begin{frame}{Mahalanobis distance monitor}
   \small
   \begin{columns}[T,onlytextwidth]
-    \column{.60\textwidth}
-      \includegraphics[width=\textwidth,height=.55\textheight,keepaspectratio]{mahal_summary.jpg}
+    \column{.35\textwidth}
+      \begin{block}{Method}
+        \footnotesize Fit the mean and covariance of healthy observations.
+        For a new observation, compute the Mahalanobis distance. 
+      \end{block}
 
-    \column{.37\textwidth}
-      \footnotesize
-      \begin{itemize}
-        \item Input: current observation. Score: Mahalanobis distance from
-          healthy mean and covariance.
-        \item False alarms: 4/20 healthy episodes.
-        \item Detection: 11/15 noise; 13/90 frozen (77/90 missed).
-        \item Sensitive to noise; a single frozen observation remains close to
-          the healthy distribution.
-      \end{itemize}
+    \column{.62\textwidth}
+      \includegraphics[width=\textwidth,height=.62\textheight,keepaspectratio]{mahal_summary.jpg}
   \end{columns}
 \end{frame}
 
 \begin{frame}{Prediction-error monitor}
   \small
   \begin{columns}[T,onlytextwidth]
-    \column{.60\textwidth}
-      \includegraphics[width=\textwidth,height=.55\textheight,keepaspectratio]{predictor_summary.jpg}
+    \column{.35\textwidth}
+      \begin{block}{Method}
+        \footnotesize Train a network on healthy trajectories. Input: 16 past
+        observations and actions; output: the next observation. Score:
+        normalized prediction error, smoothed over a short window.
+      \end{block}
 
-    \column{.37\textwidth}
-      \footnotesize
-      \begin{itemize}
-        \item Input: 16 observations and actions; predicts the next observation.
-        \item Score: normalized prediction error, smoothed over a short window.
-        \item False alarms: 1/20. Detection: 13/15 noise; 51/90 frozen; 44/90
-          within 200 steps.
-        \item Improves on the baseline; 39/90 frozen episodes remain undetected.
-      \end{itemize}
-  \end{columns}
-\end{frame}
-
-\begin{frame}{Threshold activation on a noisy episode}
-  \small
-  \begin{columns}[T,onlytextwidth]
-    \column{.59\textwidth}
-      \includegraphics[width=\textwidth,height=.60\textheight,keepaspectratio]{score_noise.jpg}
-      \par\vspace{1mm}
-      {\scriptsize Predictor score for one noisy episode. Orange: fault onset
-      at step 200; red: calibrated threshold $\tau$; purple: first alarm.}
-
-    \column{.38\textwidth}
-      \footnotesize
-      \begin{itemize}
-        \item Before onset, the score remains below the calibrated threshold.
-        \item After onset, the score increases and crosses $\tau$ approximately
-          40 steps later.
-        \item The alarm is raised before episode termination, so the monitor
-          provides a warning within the episode.
-      \end{itemize}
+    \column{.62\textwidth}
+      \includegraphics[width=\textwidth,height=.62\textheight,keepaspectratio]{predictor_summary.jpg}
   \end{columns}
 \end{frame}
 
 \begin{frame}{Delta-Mahalanobis monitor}
   \small
   \begin{columns}[T,onlytextwidth]
-    \column{.60\textwidth}
-      \includegraphics[width=\textwidth,height=.55\textheight,keepaspectratio]{delta_summary.jpg}
+    \column{.35\textwidth}
+      \begin{block}{Method}
+        \footnotesize Compute differences between consecutive observations. Input: 16 past differences.
+        Fit healthy statistics on stacked differences. Score: Mahalanobis
+        distance over the difference window.
+      \end{block}
 
-    \column{.37\textwidth}
-      \footnotesize
-      \begin{itemize}
-        \item Input: stacked observation differences; Mahalanobis distance over
-          increments.
-        \item False alarms: 2/20. Detection: 15/15 noise; 71/90 frozen; 65/90
-          within 50 steps.
-        \item A frozen sensor yields zero increments; the gain is specific to
-          this fault model.
-      \end{itemize}
+    \column{.62\textwidth}
+      \includegraphics[width=\textwidth,height=.62\textheight,keepaspectratio]{delta_summary.jpg}
   \end{columns}
 \end{frame}
 
@@ -325,133 +277,125 @@
 \begin{frame}{Identification of the faulty sensor}
   \small
   \begin{columns}[T,onlytextwidth]
-    \column{.39\textwidth}
-      \begin{itemize}
-        \item At the first post-onset alarm, channels are ranked by mean
-          normalized prediction error; the largest error is reported.
-        \item 81/120 episodes were detected; identification accuracy is
-          \textbf{54.3\%}.
-        \item Angle 95\%, $x$ 92\%, $y$ 70\%.
-        \item $v_x$ and angular velocity are systematically assigned to their
-          position or angle counterparts.
-      \end{itemize}
-      \vspace{1mm}
-      {\footnotesize\color{gray}
-      Detection performance does not imply reliable diagnosis.}
-
-    \column{.58\textwidth}
-      \includegraphics[width=\textwidth,height=.58\textheight,keepaspectratio]{identify.jpg}
-  \end{columns}
-\end{frame}
-
-% ---------------------------------------------------------------- closing
-\section[Summary]{Summary}
-
-\begin{frame}{Summary of findings}
-  \small
-  \begin{columns}[T,onlytextwidth]
-    \column{.55\textwidth}
-      \begin{itemize}
-        \item Fault impact depends on both the affected sensor and the onset.
-          Early noise and frozen $v_y$ cause the largest degradation.
-        \item Temporal context improves frozen-sensor detection. The
-          prediction and delta monitors outperform the observation baseline.
-        \item Healthy-data calibration does not guarantee the target false-alarm
-          rate: the baseline raised 4 alarms in 20 healthy episodes.
-        \item Sensor identification remains the limiting step, with 54.3\%
-          overall accuracy.
-      \end{itemize}
-
-    \column{.41\textwidth}
-      \begin{block}{Limitations}
-        \footnotesize
-        \begin{itemize}
-          \item One agent and one random seed.
-          \item 15 noisy and 90 frozen episodes per evaluation.
-          \item An alarm before a crash does not imply sufficient time to recover.
-          \item The delta monitor may exploit this fault family.
-        \end{itemize}
+    \column{.35\textwidth}
+      \begin{block}{Method}
+        \footnotesize At the first post-onset alarm, rank the six channels by
+        mean normalized prediction error. Report the channel with the largest
+        error. 
       \end{block}
+
+    \column{.62\textwidth}
+      \includegraphics[width=\textwidth,height=.62\textheight,keepaspectratio]{identify.jpg}
   \end{columns}
 \end{frame}
 
-\begin{frame}{Conclusion}
+% ---------------------------------------------------------------- discussion
+\section[Discussion]{Discussion material}
+
+\begin{frame}{Less successful monitors}
   \small
-  \begin{columns}[T,onlytextwidth]
-    \column{.56\textwidth}
-      \begin{itemize}
-        \item Healthy-only monitoring is effective for growing sensor noise and
-          partially effective for frozen sensors.
-        \item Detection and diagnosis should be evaluated separately: reliable
-          alarms do not imply reliable identification.
-        \item Future work should cover additional agents and seeds, alternative
-          fault models, and alarm-to-recovery analysis.
-      \end{itemize}
-
-      \vspace{2mm}
-      {\large Questions and discussion}
-
-    \column{.40\textwidth}
-      \begin{block}{Division of work}
-        \footnotesize
-        Richard Schwarz --- VAE and predictor monitor\\
-        Mário Hatalčík --- Mahalanobis monitors\\
-        Matej Kováčik --- plots and visualizations
-      \end{block}
-  \end{columns}
+  \begin{itemize}
+    \item \textbf{Activation Mahalanobis:} distance in the penultimate PPO
+      layer. It was the only layer with usable separation and slightly improved
+      on the observation baseline, but remained below the window-based monitors.
+    \item \textbf{Observation-window Mahalanobis:} distance over stacked
+      observations. It improved on a single observation, but remained below the
+      prediction and delta monitors.
+    \item \textbf{VAE:} reconstruction error over observation
+      windows. 
+  \end{itemize}
 \end{frame}
 
-% ---------------------------------------------------------------- backup
-\section[Backup]{Backup}
+\begin{frame}{Pink versus white noise}
+  \small
+  \begin{itemize}
+    \item \textbf{White noise:} independent Gaussian perturbation at each step
+      and channel. This is the fault model used in all reported experiments.
+    \item \textbf{Pink noise:} temporally correlated noise (decay $0.95$). It
+      is more realistic, but harder to separate from normal variation; it was
+      not used in the main evaluation.
+  \end{itemize}
+\end{frame}
 
-\begin{frame}{Backup: aggregate episode returns}
+\begin{frame}{Discussion: aggregate episode returns}
   \small
   \begin{columns}[T,onlytextwidth]
     \column{.62\textwidth}
-      \includegraphics[width=\textwidth,height=.56\textheight,keepaspectratio]{fault_summary.jpg}
+      \includegraphics[width=\textwidth,height=.58\textheight,keepaspectratio]{fault_summary.jpg}
     \column{.35\textwidth}
-      \begin{itemize}
-        \item Noise: median return approximately 130; lower tail reaches $-400$.
-        \item Frozen sensors: most episodes remain near 250; severe outcomes
-          form a small subset.
-        \item Aggregate statistics obscure sensor-specific and onset-specific
-          effects.
-      \end{itemize}
+      Noise lowers the median return to approximately 130; frozen sensors
+      produce a small subset of severe outcomes.
   \end{columns}
 \end{frame}
 
-\begin{frame}{Backup: monitor comparison}
-  \footnotesize
-  \begin{table}
-    \begin{tabular}{@{}lll@{}}
-      \toprule
-      Monitor & Input & Score \\
-      \midrule
-      Mahalanobis & current observation & distance to healthy mean/covariance \\
-      Activation Mahalanobis & penultimate PPO layer & distance in feature space \\
-      Window Mahalanobis & stacked observations & distance over a short history \\
-      Delta Mahalanobis & stacked $\Delta o$ & distance over increments \\
-      Conditional VAE & windows + actions & reconstruction error \\
-      Predictor & windows + actions & normalized next-step error \\
-      \bottomrule
-    \end{tabular}
-  \end{table}
-  \vspace{1mm}
-  {\footnotesize\color{gray}
-  All monitors are trained on healthy episodes only. Evaluated in detail:
-  Mahalanobis, predictor and delta Mahalanobis.}
+\begin{frame}{Discussion: frozen-sensor effects by channel}
+  \small
+  \begin{center}
+    \includegraphics[width=.86\textwidth,height=.63\textheight,keepaspectratio]{frozen_sensors.jpg}
+    \par\vspace{1mm}
+    {\scriptsize\color{gray}
+    Frozen $v_y$ is the only channel with a substantial shift in median return.}
+  \end{center}
 \end{frame}
 
-\begin{frame}{Backup: monitor score examples}
-  \footnotesize
-  \begin{columns}[T,onlytextwidth]
-    \column{.49\textwidth}
-      \includegraphics[width=\textwidth,height=.58\textheight,keepaspectratio]{score_noise.jpg}\\
-      Growing noise: the score crosses the threshold after onset.
-    \column{.49\textwidth}
-      \includegraphics[width=\textwidth,height=.58\textheight,keepaspectratio]{score_vy.jpg}\\
-      Frozen $v_y$: the score remains below the threshold and the episode times out.
-  \end{columns}
+\begin{frame}{Discussion: detection delay, Mahalanobis}
+  \small
+  \begin{center}
+    \includegraphics[width=.9\textwidth,height=.63\textheight,keepaspectratio]{mahal_delays.jpg}
+    \par\vspace{1mm}
+    {\scriptsize\color{gray}
+    Noise detections typically follow within 100--200 steps; frozen detections are slower.}
+  \end{center}
+\end{frame}
+
+\begin{frame}{Discussion: detection delay, predictor}
+  \small
+  \begin{center}
+    \includegraphics[width=.9\textwidth,height=.63\textheight,keepaspectratio]{predictor_delays.jpg}
+    \par\vspace{1mm}
+    {\scriptsize\color{gray}
+    Most noise alarms occur within 50 steps; frozen detections spread up to 400 steps.}
+  \end{center}
+\end{frame}
+
+\begin{frame}{Discussion: detection delay, delta}
+  \small
+  \begin{center}
+    \includegraphics[width=.9\textwidth,height=.63\textheight,keepaspectratio]{delta_delays.jpg}
+    \par\vspace{1mm}
+    {\scriptsize\color{gray}
+    Most frozen-sensor alarms occur within 25 steps.}
+  \end{center}
+\end{frame}
+
+\begin{frame}{Discussion: fault onset timing}
+  \small
+  \begin{center}
+    \includegraphics[width=.86\textwidth,height=.63\textheight,keepaspectratio]{onset.jpg}
+    \par\vspace{1mm}
+    {\scriptsize\color{gray}
+    Returns decline for onsets before step 300; later faults often occur after landing.}
+  \end{center}
+\end{frame}
+
+\begin{frame}{Discussion: predictor by sensor}
+  \small
+  \begin{center}
+    \includegraphics[width=.96\textwidth,height=.58\textheight,keepaspectratio]{predictor_sensor.jpg}
+    \par\vspace{1mm}
+    {\scriptsize\color{gray}
+    Detection varies by channel; angle is the easiest frozen sensor.}
+  \end{center}
+\end{frame}
+
+\begin{frame}{Discussion: predictor score, frozen $v_y$}
+  \small
+  \begin{center}
+    \includegraphics[width=.6\textwidth,height=.63\textheight,keepaspectratio]{score_vy.jpg}
+    \par\vspace{1mm}
+    {\scriptsize\color{gray}
+    Frozen $v_y$: the score remains below the threshold and the episode times out.}
+  \end{center}
 \end{frame}
 
 \end{document}

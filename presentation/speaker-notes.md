@@ -1,51 +1,55 @@
 # Speaker notes
 
-Target 14:10; hard stop 15:00.
+Main deck target 11:15; discussion material follows for the remainder of the
+15-minute slot.
 
-1. **Title (0:20).** Introduce the topic: runtime monitoring of sensor faults in
-   a PPO LunarLander agent. State the team and move to the study design.
+1. **Title (0:20).** Introduce the topic and the team.
 
-2. **Study design (0:35).** Present the four stages and the two research
-   questions. Note that faulted episodes are excluded from policy and monitor
-   training.
+2. **Problem and approach (0:50).** Present the three stages: train the agent,
+   introduce sensor faults, monitor and detect. The lower image motivates the
+   comparison: healthy agent versus frozen `vy`.
 
-3. **Baseline (1:00).** Report the training configuration and the healthy
-   evaluation: 99 landings out of 100, mean return 258.4. Emphasise that the
-   agent never observes a fault during training.
+3. **LunarLander (0:50).** Describe the observation vector, the four discrete
+   actions, the reward structure, and the termination conditions. Mention that
+   the animation shows observation, action and reward during one episode.
 
-4. **Fault model (1:20).** Define the two fault types and the onset distribution.
-   Clarify that faults apply to all following steps within an episode.
+4. **Baseline (1:00).** Report the PPO configuration and the healthy evaluation:
+   99 landings out of 100, mean return 258.4. The agent never sees a fault
+   during training.
 
-5. **Noise growth rate (0:55).** Explain the fixed-onset sweep and the choice of
-   σ = 0.001. Do not discuss every point on the plot.
+5. **Fault model (1:20).** Define the wrapper scope, the onset distribution and
+   the two fault types. Clarify that faults apply to all following steps within
+   an episode.
 
-6. **Severity (1:10).** State the main result: severity depends on both sensor
-   and onset. Early noise and early frozen vy are the most damaging cases.
+6. **Noise growth rate (0:50).** Explain the fixed-onset sweep and the choice of
+   σ = 0.001. Read only the two thresholds: 10⁻⁴ and 10⁻².
 
-7. **Sensor effects (1:10).** Report the vy result and the contrast with the other
-   channels. Mention the braking hypothesis as plausible but not established.
+7. **Severity (0:55).** Point to the early-onset failure region and state that
+   onsets after step 400 do not affect the outcome.
 
-8. **Monitor design (1:05).** Define the score, threshold and evaluation
-   protocol. Note the healthy-only training constraint and the additional
-   monitors.
+8. **Monitor design (1:10).** Define the score, threshold, healthy-only training
+   and input restrictions. Use the score plot to show the first threshold
+   crossing after onset.
 
-9. **Mahalanobis (1:10).** Report false alarms and detection rates. Conclude
-   that the monitor detects noise but not frozen channels reliably.
+9. **Mahalanobis (1:00).** Explain the healthy mean/covariance and the distance
+   score. Let the plot support the detection rates; do not list all counts.
 
-10. **Predictor (1:15).** Describe the input and score. Report the improvement
-    over the baseline and the remaining 39 undetected frozen episodes.
+10. **Predictor (1:10).** Explain the input window, the next-observation target
+    and the normalized error. Note the improvement visible in the plot.
 
-11. **Threshold activation (0:50).** Use the example to show how the score
-    crosses the calibrated threshold after onset and raises an alarm before
-    episode termination.
+11. **Delta (0:50).** Explain the increment representation and why a frozen
+    channel produces a distinctive signal.
 
-12. **Delta (0:55).** Report the detection rates and explain why the method is
-    effective for this fault model. State the generality limitation.
+12. **Identification (1:00).** Explain the ranking procedure. State that the
+    plot reports 54.3% overall accuracy and that velocity channels are often
+    assigned to their position counterparts.
 
-13. **Identification (1:00).** Report the 54.3% accuracy and the per-sensor
-    pattern. Conclude that detection does not imply reliable diagnosis.
+## Discussion material
 
-14. **Summary (0:55).** Present the four main findings and the limitations.
-
-15. **Conclusion (0:30).** State the overall conclusion, future work, and open
-    the discussion. Backup slides are available for details.
+- **Less successful monitors:** activation Mahalanobis, observation-window
+  Mahalanobis, conditional VAE. Explain why they were not selected.
+- **Pink versus white noise:** white noise is the reported model; pink noise was
+  considered as a more realistic alternative.
+- **Additional plots:** use the aggregate returns, per-channel effects, delay
+  histograms, onset timing, per-sensor predictor results and the frozen-`vy`
+  score as needed.
