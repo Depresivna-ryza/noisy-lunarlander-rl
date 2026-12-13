@@ -1,0 +1,93 @@
+I want to make changes. Below are my requested changes. The indexing is for the old, current slides. Generally, I want less prose, more bullet point text suitable for academic presentation. You can add the text in TeX comments.
+
+
+slide 2:
+instead of this slide, have brief introduction to the problem remove the research questions.
+(mainly what we did: what is lunar lander, that we have added faults to it and monitored them on its sensors)
+
+structure:
+
+3 vertical side-by-side panels:
+Train Agent - Introduce fault - Monitor and detect fault
+
+below:
+lunar lander gif motivaiton.
+
+slide (new): 
+Lunar lander description.
+
+gif of lunarlander (create one that visualizes simply observation, action, and reward)
+
+describe briefly:
+
+- observation space
+- action space
+- reward (+100, -100, and stabilization rewards)
+- timeout and episode end
+
+
+
+
+slide 3:
+
+ok
+
+slide 4:
+
+have the right side have one more panel above the other 2, and move sampling of onset t_0 ~ Uniform into it. reduce unnecessary prose on the left. remove duplicit footer text. 
+
+slide 5. 
+
+reduce prose heavily
+
+make it above plot
+
+slide 6.
+
+reduce prose, one bullet point only
+
+slide 7. 
+
+
+remove slide, slide 6 is sufficient
+
+
+slide 8. 
+
+combine with slide 11. Keep the 4 panels, but reduce prose and add plot from slide 11.
+
+
+slide 9, 10, 12.
+
+for induidual monitor slide definitions, make it have one panel defining the idea of the monitor and abstract idea. 
+
+no other text besides the brief defining panel and plot.
+
+For mahalanobis, add quick explanation, like: Mmeasure statistics of observations on healthy episodes (mean, cov matrix, ... ) against a new observation. Score is the mahalanobis distance.
+
+
+Similairly for other 2.
+
+slide 13:
+
+do this anologously to 9,10,12.
+
+
+slide 14, 15.
+
+
+remove, not needed.
+
+
+
+Add graphs  (and keep) that are not in the presentation as a material for potential discussion.
+
+
+For the discussion materal, add also one slide "less successful monitors" that briefly describes (3 bullet points as in report.pdf) the 3 other monitors.
+
+
+Also discussion material. Add a slide of a difference of how a pink noise vs white noise. text is sufficient. 2 bullet points.
+
+
+
+
