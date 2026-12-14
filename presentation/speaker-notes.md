@@ -41,7 +41,7 @@ Main deck target 11:15; discussion material follows for the remainder of the
 13–14. **Delta (0:50).** Explain the increment representation and why a frozen
     channel produces a distinctive signal.
 
-15. **Identification (1:00).** Explain the ranking procedure. State that the
+15–16. **Identification (1:00).** Explain the ranking procedure. State that the
     plot reports 54.3% overall accuracy and that velocity channels are often
     assigned to their position counterparts.
 

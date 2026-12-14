@@ -6,7 +6,7 @@
 %  1 title 0:20 | 2 problem 0:50 | 3 environment 0:50 | 4 baseline 1:00
 %  5 fault model 1:20 | 6 noise level 0:50 | 7 severity 0:55
 %  8 monitor design 1:10 | 9--10 Mahalanobis 1:00 | 11--12 predictor 1:10
-% 13--14 delta 0:50 | 15 identification 1:00
+% 13--14 delta 0:50 | 15--16 identification 1:00
 % Discussion: less successful monitors, pink vs white noise, additional plots.
 
 \documentclass[aspectratio=169]{beamer}
@@ -27,8 +27,8 @@
 
 \graphicspath{{figures/}}
 
-\title[Faulty LunarLander]{Runtime Monitoring of Sensor Faults in a PPO LunarLander Agent}
-\subtitle[Fault injection and detection]{Fault injection, impact analysis and healthy-only detection}
+\title[Faulty LunarLander]{Faulty LunarLander Monitoring}
+\subtitle[Fault injection and detection]{Agent tranining, fault injection, and detection bymonitoring}
 \author[R. Schwarz et al.]{Richard Schwarz \and Mário Hatalčík \and Matej Kováčik}
 \institute[MU]{Masaryk University}
 \date[2026]{\today}
@@ -39,6 +39,14 @@
 % Yellow marks the central idea; standard blocks retain the MUNI blue.
 \setbeamercolor{block title alerted}{fg=black,bg=yellow!75!orange}
 \setbeamercolor{block body alerted}{fg=black,bg=yellow!15!white}
+
+% Compact equation spacing inside the formula panels.
+\newcommand{\compactmath}{%
+  \setlength{\abovedisplayskip}{2pt}%
+  \setlength{\belowdisplayskip}{2pt}%
+  \setlength{\abovedisplayshortskip}{2pt}%
+  \setlength{\belowdisplayshortskip}{2pt}%
+}
 
 \begin{document}
 
@@ -215,10 +223,11 @@
   \begin{columns}[T,onlytextwidth]
     \column{.46\textwidth}
       \begin{alertblock}{Monitor structure}
-        \footnotesize A detector follows the agent at every step,
-        computes an anomaly score $s_t$ and raises an alarm when $s_t>\tau$.
-        We set $\tau$ to the 95th percentile of maximum scores from
-        held-out healthy episodes.
+        \footnotesize\compactmath Score $s_t$ at every step.
+        The predictor uses its smoothed score.
+        \[
+          \mathrm{alarm}_t=\mathbf{1}[s_t>\tau].
+        \]
       \end{alertblock}
 
       \begin{block}{Inputs}
@@ -226,8 +235,13 @@
       \end{block}
 
       \begin{block}{Training data}
-        \footnotesize Healthy trajectories only, with separate healthy
-        episodes for threshold calibration.
+        \footnotesize\compactmath Separate healthy calibration episodes:
+        \[
+          \begin{gathered}
+            M_j=\max_t s_t^{(j)},\\
+            \tau=Q_{0.95}(M_1,\ldots,M_N).
+          \end{gathered}
+        \]
       \end{block}
 
     \column{.51\textwidth}
@@ -258,9 +272,6 @@
       \end{block}
   \end{columns}
 
-  \vspace{1mm}
-  {\centering
-    \includegraphics[width=\textwidth,height=.31\textheight,keepaspectratio]{mahal_summary.jpg}\par}
 \end{frame}
 
 \begin{frame}{Mahalanobis distance monitor: results}
@@ -271,32 +282,38 @@
 \begin{frame}{Prediction-error monitor}
   \footnotesize
   \begin{alertblock}{Idea and method}
-    Train a neural network on healthy trajectories to predict the next
-    observation from recent observations and actions. Compare its prediction
-    with the actual reading. Faults are expected to break the learned dynamics and
-    increase the prediction error.
+    Learn healthy dynamics. Faults are expected to increase prediction error.
   \end{alertblock}
 
   \begin{columns}[T,onlytextwidth]
-    \column{.31\textwidth}
+    \column{.34\textwidth}
       \begin{block}{Inputs}
-        \footnotesize 16 preceding observations and the
-        corresponding actions.
+        \footnotesize\compactmath Predict from 16 past observations and actions:
+        \[
+          \hat o_t=f_\theta\bigl(o_{t-16:t-1},\,a_{t-16:t-1}\bigr).
+        \]
       \end{block}
     \column{.31\textwidth}
-      \begin{block}{Output score}
-        \footnotesize Squared errors divided by healthy error variance,
-        averaged across channels.
+      \begin{block}{Instantaneous score}
+        \footnotesize\compactmath
+        \[
+          \begin{gathered}
+            \mathrm{sensor\_error[i]}_{t}
+            =\bigl(\hat o[i]_{t}-o[i]_{t}\bigr)^2\\[2pt]
+            q_t=\frac{1}{8}
+            \sum_{i=1}^{8}\mathrm{sensor\_error[i]}_{t}
+          \end{gathered}
+        \]
       \end{block}
-    \column{.31\textwidth}
+    \column{.27\textwidth}
       \begin{block}{Smoothing}
-        \footnotesize Average errors over the last 32 steps to smooth out spikes in prediction errors.
+        \footnotesize\compactmath 32-step moving average:
+        \[
+          s_t=\frac{1}{32}\sum_{k=0}^{31}q_{t-k}.
+        \]
       \end{block}
   \end{columns}
 
-  \vspace{1mm}
-  {\centering
-    \includegraphics[width=\textwidth,height=.31\textheight,keepaspectratio]{predictor_summary.png}\par}
 \end{frame}
 
 \begin{frame}{Prediction-error monitor: results}
@@ -316,19 +333,22 @@
   \begin{columns}[T,onlytextwidth]
     \column{.48\textwidth}
       \begin{block}{Inputs}
-        \footnotesize A rolling window of consecutive differences
-        $\Delta o_t=o_t-o_{t-1}$ for the six continuous sensors.
+        \footnotesize\compactmath Six continuous sensors:
+        \[
+          \Delta o_t=o_t-o_{t-1}.
+        \]
+
       \end{block}
     \column{.48\textwidth}
       \begin{block}{Output score}
-        \footnotesize Mahalanobis distance of the stacked difference window
+        \footnotesize\compactmath Mahalanobis distance of the tuple
+        \[
+          (\Delta o_{t-14},\ldots,\Delta o_t)
+        \]
         from healthy statistics.
       \end{block}
   \end{columns}
 
-  \vspace{1mm}
-  {\centering
-    \includegraphics[width=\textwidth,height=.31\textheight,keepaspectratio]{delta_summary.jpg}\par}
 \end{frame}
 
 \begin{frame}{Delta-Mahalanobis monitor: results}
@@ -342,22 +362,28 @@
 \begin{frame}{Identification of the faulty sensor}
   \small
   \begin{columns}[T,onlytextwidth]
-    \column{.35\textwidth}
-      \begin{alertblock}{Method}
-        \footnotesize At the first post-onset alarm, average each
-        continuous sensor's normalized error over the last 32 predictions.
-        Report the sensor with the largest mean error.
+    \column{.48\textwidth}
+      \begin{alertblock}{Method (Predictor model)}
+        \footnotesize At the first valid alarm $t$. Try to predict 
+        the faulty alarm as the one with greatest prediction error of the predictor model.
       \end{alertblock}
 
-      \begin{block}{Next-observation prediction}
-        \footnotesize The network uses 16 past observations and actions
-        to predict all 8 next readings. Compare predictions with actual
-        readings and normalize errors using healthy data.
+    \column{.48\textwidth}
+      \begin{block}{Select the faulty sensor}
+        \footnotesize
+        \[
+          \hat i=\underset{i\in\{1,\ldots,6\}}{\arg\max}
+          \left[\frac{1}{32}\sum_{k=0}^{31}
+          \mathrm{sensor\_error[i]}_{t-k}\right]
+        \]
       \end{block}
 
-    \column{.62\textwidth}
-      \includegraphics[width=\textwidth,height=.62\textheight,keepaspectratio]{identify.jpg}
   \end{columns}
+\end{frame}
+
+\begin{frame}{Identification of the faulty sensor: results}
+  \centering
+  \includegraphics[width=\textwidth,height=.78\textheight,keepaspectratio]{identify.jpg}
 \end{frame}
 
 % ---------------------------------------------------------------- discussion

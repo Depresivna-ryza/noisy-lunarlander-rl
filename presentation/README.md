@@ -4,7 +4,7 @@ LaTeX Beamer deck for *Runtime Monitoring of Sensor Faults in a PPO
 LunarLander Agent*, built with the official
 [MUNI beamer theme (mubeamer)](https://external_relations.pages.fi.muni.cz/document_templates/mubeamer/).
 
-- `slides.pdf` — compiled 16:9 deck (15 main slides + 10 discussion slides)
+- `slides.pdf` — compiled 16:9 deck (16 main slides + 10 discussion slides)
 - `slides.tex` — source
 - `figures/` — plots from the project's evaluation scripts and two animations
 - `beamerthemeMU.sty`, `mubeamer/` — theme files (LPPL, see `mubeamer/LICENSE.tex`)
@@ -34,7 +34,7 @@ Viewers without animation support show the first frame. The standalone
 
 ### Offline HTML deck
 
-Open `slides.html` directly in a browser. It contains all 25 slides and both
+Open `slides.html` directly in a browser. It contains all 26 slides and both
 looping animations, without external assets or visible animation controls.
 Use the arrow keys or Space to navigate, Home/End to jump, and F for fullscreen.
 
@@ -96,7 +96,7 @@ the 15-minute slot.
 | 9–10 | Mahalanobis distance monitor and enlarged results | 1:00 |
 | 11–12 | Prediction-error monitor and enlarged results | 1:10 |
 | 13–14 | Delta-Mahalanobis monitor and enlarged results | 0:50 |
-| 15 | Identification of the faulty sensor | 1:00 |
+| 15–16 | Identification of the faulty sensor and enlarged results | 1:00 |
 
 Discussion material (not timed): less successful monitors, pink versus white
 noise, aggregate returns, frozen-sensor effects, detection delays for each
