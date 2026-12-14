@@ -71,6 +71,13 @@ tlmgr install animate oberdiek media9 zref ocgx2
 
 These are already installed in this environment.
 
+## Metric convention
+
+A pre-onset alarm is treated as a false positive and disqualifies the episode
+from post-onset detection. The summary plots, detection-delay plots and sensor
+identification use the same rule, so an episode cannot be counted both as a
+false alarm and as a valid detection.
+
 ## Timing
 
 Main deck target 11:15; discussion material is available for the remainder of

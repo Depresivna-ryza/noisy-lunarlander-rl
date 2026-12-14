@@ -71,8 +71,24 @@ def summarize_episode(traces: list[Trace], onset: int | None, outcome: Outcome) 
     )
 
 
+def is_valid_detection(episode: Episode) -> bool:
+    """A detection is valid only if the first alarm happens after fault onset."""
+    return (
+        episode.detection_delay is not None
+        and episode.first_alarm is not None
+        and episode.onset is not None
+        and episode.first_alarm >= episode.onset
+    )
+
+
 def metric_counts(episodes: list[Episode]) -> list[tuple[str, int, int]]:
-    """Return (label, count, denominator); K-step counts are cumulative."""
+    """Return (label, count, denominator); K-step counts are cumulative.
+
+    Faulty episodes form three exclusive groups: a pre-onset (false) alarm,
+    a valid post-onset detection, or no alarm at all. An episode that alarms
+    before onset is not counted as a post-onset detection, even if the monitor
+    alarms again later.
+    """
     healthy = [row for row in episodes if row.onset is None]
     faulty = [row for row in episodes if row.onset is not None and row.length >= row.onset]
     healthy_alarms = sum(row.first_alarm is not None for row in healthy)
@@ -80,7 +96,12 @@ def metric_counts(episodes: list[Episode]) -> list[tuple[str, int, int]]:
         row.first_alarm is not None and row.onset is not None and row.first_alarm < row.onset
         for row in faulty
     )
-    delays = [row.detection_delay for row in faulty if row.detection_delay is not None and row.first_alarm >= row.onset]
+    delays = [
+        row.detection_delay
+        for row in faulty
+        if is_valid_detection(row) and row.detection_delay is not None
+    ]
+    no_alarm = sum(row.first_alarm is None for row in faulty)
     return [
         ("Healthy: alarm", healthy_alarms, len(healthy)),
         ("Healthy: no alarm", len(healthy) - healthy_alarms, len(healthy)),
@@ -90,7 +111,7 @@ def metric_counts(episodes: list[Episode]) -> list[tuple[str, int, int]]:
             for k in (50, 100, 200)
         ),
         ("Faulty: detected eventually (K = ∞)", len(delays), len(faulty)),
-        ("Faulty: no post-onset alarm", len(faulty) - len(delays) - before, len(faulty)),
+        ("Faulty: no alarm", no_alarm, len(faulty)),
     ]
 
 
@@ -253,7 +274,9 @@ def summary_figure(cases: dict[str, list[Episode]]) -> Figure:
         if columns > 2 and column > 0:
             ax.tick_params(axis="y", labelleft=False)  # pyright: ignore[reportUnknownMemberType]
     figure.supxlabel(  # pyright: ignore[reportUnknownMemberType]
-        "K is measured from fault onset; K-step bars are cumulative. \n"
+        "K is measured from fault onset; K-step bars are cumulative. "
+        "A pre-onset alarm is a false positive and disqualifies the episode "
+        "from post-onset detection.\n"
         "Fault metrics exclude episodes ending before onset. Counts are shown beside each bar.",
         fontsize=9,
     )
@@ -273,7 +296,11 @@ def summary_sensor_figure(episodes: list[Episode]) -> Figure:
 
 def delay_figure(cases: dict[str, list[Episode]]) -> Figure:
     delays = {
-        case: [row.detection_delay for row in episodes if row.detection_delay is not None]
+        case: [
+            row.detection_delay
+            for row in episodes
+            if is_valid_detection(row) and row.detection_delay is not None
+        ]
         for case, episodes in cases.items()
     }
     maximum = max((delay for values in delays.values() for delay in values), default=0)
@@ -291,7 +318,8 @@ def delay_figure(cases: dict[str, list[Episode]]) -> Figure:
         )
         axes.append(ax)
     figure.supxlabel(  # pyright: ignore[reportUnknownMemberType]
-        "One delay per detected episode; missed episodes are excluded. Bin width: 25 steps.",
+        "One delay per valid detected episode; missed episodes and pre-onset false alarms "
+        "are excluded. Bin width: 25 steps.",
         fontsize=9,
     )
     return figure

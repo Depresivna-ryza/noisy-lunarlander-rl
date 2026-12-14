@@ -28,8 +28,9 @@ Main deck target 11:15; discussion material follows for the remainder of the
    onsets after step 400 do not affect the outcome.
 
 8. **Monitor design (1:10).** Define the score, threshold, healthy-only training
-   and input restrictions. Use the score plot to show the first threshold
-   crossing after onset.
+   and input restrictions. State that a pre-onset alarm is a false positive and
+   disqualifies the episode from post-onset detection. Use the score plot to
+   show the first threshold crossing after onset.
 
 9–10. **Mahalanobis (1:00).** Explain the healthy mean/covariance and the distance
    score. Let the plot support the detection rates; do not list all counts.

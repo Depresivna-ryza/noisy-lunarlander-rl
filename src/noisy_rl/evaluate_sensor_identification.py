@@ -82,8 +82,12 @@ def rollout(monitor: PredictorMonitor, agent: Agent, sensor: int) -> list[Episod
                 step = len(actions)
                 if prediction.alarm:
                     if step < ONSET:
+                        # A pre-onset alarm is a false positive; it disqualifies
+                        # later alarms in the same episode from detection.
                         pre_onset_alarm = True
-                    elif first_alarm is None:
+                        first_alarm = None
+                        predicted_sensor = None
+                    elif not pre_onset_alarm and first_alarm is None:
                         first_alarm = step
                         trajectory = (
                             torch.stack(observations),
@@ -113,7 +117,11 @@ def classification_metrics(episodes: list[Episode]) -> Classification:
     count = len(SENSORS)
     matrix = [[0] * count for _ in SENSORS]
     for episode in episodes:
-        if episode.first_alarm is None or episode.predicted_sensor is None:
+        if (
+            episode.pre_onset_alarm
+            or episode.first_alarm is None
+            or episode.predicted_sensor is None
+        ):
             continue
         matrix[SENSORS.index(episode.sensor)][SENSORS.index(episode.predicted_sensor)] += 1
     per_sensor = [
@@ -189,10 +197,11 @@ def report_figure(episodes: list[Episode]) -> Figure:
         f"overall accuracy: {percentage(report.accuracy)}"
     )
     figure.supxlabel(  # pyright: ignore[reportUnknownMemberType]
-        "Missed faults are excluded. Cells show counts and row percentages; "
+        "Missed faults and episodes with a pre-onset (false) alarm are excluded. "
+        "Cells show counts and row percentages; "
         "bars show correct predictions / detected episodes for each true sensor.\n"
         "Sensor guesses use the same rolling error history as the alarm. "
-        "N/A means no detected episodes for that sensor.",
+        "N/A means no valid detected episodes for that sensor.",
         fontsize=9,
     )
     return figure
@@ -204,7 +213,11 @@ def evaluate(monitor: PredictorMonitor, agent: Agent, folder: Path) -> Path:
     folder.mkdir()
     episodes = [row for sensor in range(len(SENSORS)) for row in rollout(monitor, agent, sensor)]
     detected = [
-        row for row in episodes if row.first_alarm is not None and row.predicted_sensor is not None
+        row
+        for row in episodes
+        if not row.pre_onset_alarm
+        and row.first_alarm is not None
+        and row.predicted_sensor is not None
     ]
     with (folder / "episodes.csv").open("w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=asdict(episodes[0]))
@@ -227,7 +240,10 @@ def evaluate(monitor: PredictorMonitor, agent: Agent, folder: Path) -> Path:
         "seed": SEED,
         "onset": ONSET,
         "identification": "argmax rolling mean normalized sensor error at first post-onset alarm",
-        "evaluation": "complete episodes; missed faults excluded from classification",
+        "evaluation": (
+            "complete episodes; missed faults and pre-onset false alarms "
+            "excluded from classification"
+        ),
     }
     (folder / "settings.json").write_text(json.dumps(settings, indent=2) + "\n")
     figure = report_figure(episodes)
