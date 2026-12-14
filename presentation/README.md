@@ -62,6 +62,15 @@ pdflatex -interaction=nonstopmode -halt-on-error slides.tex
 The source uses the standard pdfLaTeX preamble from the mubeamer example, so it
 also works in Overleaf with the MUNI template.
 
+The animated slides require the `animate` package and its dependencies. With
+TinyTeX:
+
+```bash
+tlmgr install animate oberdiek media9 zref ocgx2
+```
+
+These are already installed in this environment.
+
 ## Timing
 
 Main deck target 11:15; discussion material is available for the remainder of

@@ -76,11 +76,11 @@ def metric_counts(episodes: list[Episode]) -> list[tuple[str, int, int]]:
     healthy = [row for row in episodes if row.onset is None]
     faulty = [row for row in episodes if row.onset is not None and row.length >= row.onset]
     healthy_alarms = sum(row.first_alarm is not None for row in healthy)
-    delays = [row.detection_delay for row in faulty if row.detection_delay is not None]
     before = sum(
         row.first_alarm is not None and row.onset is not None and row.first_alarm < row.onset
         for row in faulty
     )
+    delays = [row.detection_delay for row in faulty if row.detection_delay is not None and row.first_alarm >= row.onset]
     return [
         ("Healthy: alarm", healthy_alarms, len(healthy)),
         ("Healthy: no alarm", len(healthy) - healthy_alarms, len(healthy)),
@@ -90,7 +90,7 @@ def metric_counts(episodes: list[Episode]) -> list[tuple[str, int, int]]:
             for k in (50, 100, 200)
         ),
         ("Faulty: detected eventually (K = ∞)", len(delays), len(faulty)),
-        ("Faulty: no post-onset alarm", len(faulty) - len(delays), len(faulty)),
+        ("Faulty: no post-onset alarm", len(faulty) - len(delays) - before, len(faulty)),
     ]
 
 
@@ -253,8 +253,7 @@ def summary_figure(cases: dict[str, list[Episode]]) -> Figure:
         if columns > 2 and column > 0:
             ax.tick_params(axis="y", labelleft=False)  # pyright: ignore[reportUnknownMemberType]
     figure.supxlabel(  # pyright: ignore[reportUnknownMemberType]
-        "K is measured from fault onset; K-step bars are cumulative. "
-        "Pre-onset and post-onset alarms are counted independently.\n"
+        "K is measured from fault onset; K-step bars are cumulative. \n"
         "Fault metrics exclude episodes ending before onset. Counts are shown beside each bar.",
         fontsize=9,
     )

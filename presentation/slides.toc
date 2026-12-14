@@ -1,9 +1,0 @@
-\babel@toc {english}{}\relax 
-\beamer@sectionintoc {1}{Problem and approach}{2}{0}{1}
-\beamer@sectionintoc {2}{LunarLander}{3}{0}{2}
-\beamer@sectionintoc {3}{Baseline}{4}{0}{3}
-\beamer@sectionintoc {4}{Fault injection}{5}{0}{4}
-\beamer@sectionintoc {5}{Impact of faults}{7}{0}{5}
-\beamer@sectionintoc {6}{Monitors}{8}{0}{6}
-\beamer@sectionintoc {7}{Sensor identification}{15}{0}{7}
-\beamer@sectionintoc {8}{Discussion material}{16}{0}{8}

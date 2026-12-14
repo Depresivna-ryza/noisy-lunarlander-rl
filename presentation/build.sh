@@ -15,7 +15,8 @@ fi
 
 # Run twice: Beamer needs a second pass for page totals and outlines.
 if command -v latexmk >/dev/null 2>&1; then
-  latexmk -pdf -interaction=nonstopmode -halt-on-error slides.tex
+  # -g forces a rebuild even after a previous failed LaTeX run.
+  latexmk -g -pdf -interaction=nonstopmode -halt-on-error slides.tex
 else
   pdflatex -interaction=nonstopmode -halt-on-error slides.tex
   pdflatex -interaction=nonstopmode -halt-on-error slides.tex
