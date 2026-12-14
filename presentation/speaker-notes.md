@@ -31,18 +31,21 @@ Main deck target 11:15; discussion material follows for the remainder of the
    and input restrictions. Use the score plot to show the first threshold
    crossing after onset.
 
-9. **Mahalanobis (1:00).** Explain the healthy mean/covariance and the distance
+9–10. **Mahalanobis (1:00).** Explain the healthy mean/covariance and the distance
    score. Let the plot support the detection rates; do not list all counts.
 
-10. **Predictor (1:10).** Explain the input window, the next-observation target
+11–12. **Predictor (1:10).** Explain the input window, the next-observation target
     and the normalized error. Note the improvement visible in the plot.
 
-11. **Delta (0:50).** Explain the increment representation and why a frozen
+13–14. **Delta (0:50).** Explain the increment representation and why a frozen
     channel produces a distinctive signal.
 
-12. **Identification (1:00).** Explain the ranking procedure. State that the
+15. **Identification (1:00).** Explain the ranking procedure. State that the
     plot reports 54.3% overall accuracy and that velocity channels are often
     assigned to their position counterparts.
+
+Each monitor has an overview followed by a larger copy of its results plot.
+The listed time covers both slides.
 
 ## Discussion material
 

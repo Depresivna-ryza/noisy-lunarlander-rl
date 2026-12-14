@@ -5,8 +5,8 @@
 % 15-minute plan: main deck target 11:15, discussion material afterwards.
 %  1 title 0:20 | 2 problem 0:50 | 3 environment 0:50 | 4 baseline 1:00
 %  5 fault model 1:20 | 6 noise level 0:50 | 7 severity 0:55
-%  8 monitor design 1:10 | 9 Mahalanobis 1:00 | 10 predictor 1:10
-% 11 delta 0:50 | 12 identification 1:00
+%  8 monitor design 1:10 | 9--10 Mahalanobis 1:00 | 11--12 predictor 1:10
+% 13--14 delta 0:50 | 15 identification 1:00
 % Discussion: less successful monitors, pink vs white noise, additional plots.
 
 \documentclass[aspectratio=169]{beamer}
@@ -16,6 +16,8 @@
 \usepackage[T1]{fontenc}
 \usepackage{csquotes}
 \usepackage{graphicx}
+% Widget-based animations also play in Firefox/PDF.js (130+).
+\usepackage[method=widget]{animate}
 \usepackage{booktabs}
 \usepackage{amsmath}
 
@@ -34,6 +36,9 @@
 \keywords{reinforcement learning, sensor faults, anomaly detection, LunarLander}
 
 \setbeamertemplate{blocks}[rounded][shadow=false]
+% Yellow marks the central idea; standard blocks retain the MUNI blue.
+\setbeamercolor{block title alerted}{fg=black,bg=yellow!75!orange}
+\setbeamercolor{block body alerted}{fg=black,bg=yellow!15!white}
 
 \begin{document}
 
@@ -45,61 +50,74 @@
 % ---------------------------------------------------------------- problem
 \section[Problem]{Problem and approach}
 
-\begin{frame}{Problem and approach}
+\begingroup
+\setbeamertemplate{footline}{}
+\begin{frame}[t]{Problem and approach}
   \small
   \begin{columns}[T,onlytextwidth]
     \column{.32\textwidth}
       \begin{block}{1. Train agent}
-        \footnotesize PPO policy on LunarLander-v3, trained with healthy
-        observations only.
+        \footnotesize PPO on LunarLander-v3.\\
+        Healthy observations only.
       \end{block}
 
     \column{.32\textwidth}
       \begin{block}{2. Introduce faults}
-        \footnotesize Growing Gaussian noise or a frozen continuous sensor
-        after a sampled onset.
+        \footnotesize Growing noise or a frozen\\
+        sensor, with sampled onset.
       \end{block}
 
     \column{.32\textwidth}
       \begin{block}{3. Monitor and detect}
-        \footnotesize Monitor episodes, raise an
-        alarm on anomalies and identify faults.
+        \footnotesize Detect anomalies and\\
+        identify faulty sensors.
       \end{block}
   \end{columns}
 
-  \vspace{1mm}
-  \begin{center}
-    \includegraphics[width=.92\textwidth,height=.36\textheight,keepaspectratio]{healthy_vs_frozen_panels.jpg}
-  \end{center}
-  {\scriptsize\color{gray}
-  Healthy agent (left) and frozen $v_y$ sensor (right)}
+  \vspace{2mm}
+  {\centering
+    \animategraphics[
+      autoplay,loop,poster=first,
+      width=\textwidth,height=.60\textheight,keepaspectratio
+    ]{10}{healthy_vs_frozen_vy_frames}{}{}\par}
 \end{frame}
+\endgroup
 
 % ---------------------------------------------------------------- environment
 \section[Environment]{LunarLander}
 
-\begin{frame}{LunarLander environment}
-  \small
+\begingroup
+\setbeamertemplate{footline}{}
+\begin{frame}[t]{LunarLander environment}
+  \footnotesize
   \begin{columns}[T,onlytextwidth]
-    \column{.53\textwidth}
-      \begin{itemize}
-        \item \textbf{Observation:} 8 values: $x,y,v_x,v_y$, angle, angular
-          velocity, and two leg-contact flags.
-        \item \textbf{Actions:} 4 discrete: do nothing, fire left engine, fire
-          main engine, fire right engine.
-        \item \textbf{Reward:} $+100$ for landing and $-100$ for a crash;
-          shaping rewards for approach, low speed, upright angle and engine use.
-        \item \textbf{Episode end:} landing, crash, or 1000 steps (timeout).
-      \end{itemize}
-
-    \column{.43\textwidth}
-      \includegraphics[width=\textwidth,height=.58\textheight,keepaspectratio]{lunarlander_frame.jpg}
-      \par\vspace{1mm}
-      {\scriptsize\color{gray}
-      Observation, action and reward during one episode; animation available
-      separately.}
+    \column{.245\textwidth}
+      \textbf{Observations}\\[1mm]
+      $x,y,v_x,v_y,\theta,\omega$\\
+      2 leg-contact flags.
+    \column{.225\textwidth}
+      \textbf{Actions}\\[1mm]
+      Do nothing, fire left,\\
+      main or right engine.
+    \column{.285\textwidth}
+      \textbf{Reward}\\[1mm]
+      Landing $+100$, crash $-100$.\\
+      Approach and stability.\\
+      Engine-use penalties.
+    \column{.20\textwidth}
+      \textbf{Episode end}\\[1mm]
+      Landing, crash,\\
+      or 1000 steps.
   \end{columns}
+
+  \vspace{2mm}
+  {\centering
+    \animategraphics[
+      autoplay,loop,poster=first,
+      width=\textwidth,height=.63\textheight,keepaspectratio
+    ]{10}{lunarlander_observation_action_reward_frames}{}{}\par}
 \end{frame}
+\endgroup
 
 % ---------------------------------------------------------------- baseline
 \section[Baseline]{Baseline}
@@ -196,28 +214,22 @@
   \small
   \begin{columns}[T,onlytextwidth]
     \column{.46\textwidth}
-      \begin{minipage}[t]{.48\linewidth}
-        \begin{block}{Score and alarm}
-          \scriptsize Alarm when $s_t>\tau$; $\tau$ is the 95th percentile.
-        \end{block}
-      \end{minipage}\hfill
-      \begin{minipage}[t]{.48\linewidth}
-        \begin{block}{Training data}
-          \scriptsize Healthy episodes only.
-        \end{block}
-      \end{minipage}
+      \begin{alertblock}{Monitor structure}
+        \footnotesize A detector follows the agent at every step,
+        computes an anomaly score $s_t$ and raises an alarm when $s_t>\tau$.
+        We set $\tau$ to the 95th percentile of maximum scores from
+        held-out healthy episodes.
+      \end{alertblock}
 
-      \vspace{1mm}
-      \begin{minipage}[t]{.48\linewidth}
-        \begin{block}{Inputs}
-          \scriptsize Observations, actions, activations.
-        \end{block}
-      \end{minipage}\hfill
-      \begin{minipage}[t]{.48\linewidth}
-        \begin{block}{Scope}
-          \scriptsize Three detectors; three explored.
-        \end{block}
-      \end{minipage}
+      \begin{block}{Inputs}
+        \footnotesize Observations, action history or policy activations,
+        depending on the monitor.
+      \end{block}
+
+      \begin{block}{Training data}
+        \footnotesize Healthy trajectories only, with separate healthy
+        episodes for threshold calibration.
+      \end{block}
 
     \column{.51\textwidth}
       \includegraphics[width=\textwidth,height=.64\textheight,keepaspectratio]{score_noise.jpg}
@@ -228,47 +240,103 @@
 \end{frame}
 
 \begin{frame}{Mahalanobis distance monitor}
-  \small
-  \begin{columns}[T,onlytextwidth]
-    \column{.35\textwidth}
-      \begin{block}{Method}
-        \footnotesize Fit the mean and covariance of healthy observations.
-        For a new observation, compute the Mahalanobis distance. 
-      \end{block}
+  \footnotesize
+  \begin{alertblock}{Idea and method}
+    Learn the mean and covariance of healthy observations. Measure how far
+    each new reading lies from this distribution, accounting for correlations
+    between sensors. Unusual combinations produce a larger distance.
+  \end{alertblock}
 
-    \column{.62\textwidth}
-      \includegraphics[width=\textwidth,height=.62\textheight,keepaspectratio]{mahal_summary.jpg}
+  \begin{columns}[T,onlytextwidth]
+    \column{.48\textwidth}
+      \begin{block}{Inputs}
+        \footnotesize Current values of the six continuous sensors:
+        $x,y,v_x,v_y,\theta,\omega$.
+      \end{block}
+    \column{.48\textwidth}
+      \begin{block}{Output score}
+        \footnotesize Mahalanobis distance from the healthy mean.
+        Raise an alarm when $s_t>\tau$.
+      \end{block}
   \end{columns}
+
+  \vspace{1mm}
+  {\centering
+    \includegraphics[width=\textwidth,height=.31\textheight,keepaspectratio]{mahal_summary.jpg}\par}
+\end{frame}
+
+\begin{frame}{Mahalanobis distance monitor: results}
+  \centering
+  \includegraphics[width=\textwidth,height=.78\textheight,keepaspectratio]{mahal_summary.jpg}
 \end{frame}
 
 \begin{frame}{Prediction-error monitor}
-  \small
-  \begin{columns}[T,onlytextwidth]
-    \column{.35\textwidth}
-      \begin{block}{Method}
-        \footnotesize Train a network on healthy trajectories. Input: 16 past
-        observations and actions; output: the next observation. Score:
-        normalized prediction error, smoothed over a short window.
-      \end{block}
+  \footnotesize
+  \begin{alertblock}{Idea and method}
+    Train a neural network on healthy trajectories to predict the next
+    observation from recent observations and actions. Compare its prediction
+    with the actual reading. Faults can break the learned dynamics and
+    increase the prediction error.
+  \end{alertblock}
 
-    \column{.62\textwidth}
-      \includegraphics[width=\textwidth,height=.62\textheight,keepaspectratio]{predictor_summary.jpg}
+  \begin{columns}[T,onlytextwidth]
+    \column{.31\textwidth}
+      \begin{block}{Inputs}
+        \footnotesize 16 preceding observations (all 8 values) and the
+        16 corresponding actions.
+      \end{block}
+    \column{.31\textwidth}
+      \begin{block}{Output score}
+        \footnotesize Squared errors divided by healthy error variance,
+        averaged across channels.
+      \end{block}
+    \column{.31\textwidth}
+      \begin{block}{Smoothing}
+        \footnotesize Average errors over the last 32 steps.
+        Alarm when the smoothed score exceeds $\tau$.
+      \end{block}
   \end{columns}
+
+  \vspace{1mm}
+  {\centering
+    \includegraphics[width=\textwidth,height=.31\textheight,keepaspectratio]{predictor_summary.jpg}\par}
+\end{frame}
+
+\begin{frame}{Prediction-error monitor: results}
+  \centering
+  \includegraphics[width=\textwidth,height=.78\textheight,keepaspectratio]{predictor_summary.jpg}
 \end{frame}
 
 \begin{frame}{Delta-Mahalanobis monitor}
-  \small
-  \begin{columns}[T,onlytextwidth]
-    \column{.35\textwidth}
-      \begin{block}{Method}
-        \footnotesize Compute differences between consecutive observations. Input: 16 past differences.
-        Fit healthy statistics on stacked differences. Score: Mahalanobis
-        distance over the difference window.
-      \end{block}
+  \footnotesize
+  \begin{alertblock}{Idea and method}
+    Model how sensors change over time. Subtract consecutive observations
+    and fit healthy mean and covariance to windows of these differences.
+    Noise causes unusual jumps, while a frozen sensor repeatedly produces
+    zero changes.
+  \end{alertblock}
 
-    \column{.62\textwidth}
-      \includegraphics[width=\textwidth,height=.62\textheight,keepaspectratio]{delta_summary.jpg}
+  \begin{columns}[T,onlytextwidth]
+    \column{.48\textwidth}
+      \begin{block}{Inputs}
+        \footnotesize A rolling window of consecutive differences
+        $\Delta o_t=o_t-o_{t-1}$ for the six continuous sensors.
+      \end{block}
+    \column{.48\textwidth}
+      \begin{block}{Output score}
+        \footnotesize Mahalanobis distance of the stacked difference window
+        from healthy statistics. Alarm when $s_t>\tau$.
+      \end{block}
   \end{columns}
+
+  \vspace{1mm}
+  {\centering
+    \includegraphics[width=\textwidth,height=.31\textheight,keepaspectratio]{delta_summary.jpg}\par}
+\end{frame}
+
+\begin{frame}{Delta-Mahalanobis monitor: results}
+  \centering
+  \includegraphics[width=\textwidth,height=.78\textheight,keepaspectratio]{delta_summary.jpg}
 \end{frame}
 
 % ---------------------------------------------------------------- diagnosis
@@ -278,10 +346,16 @@
   \small
   \begin{columns}[T,onlytextwidth]
     \column{.35\textwidth}
-      \begin{block}{Method}
-        \footnotesize At the first post-onset alarm, rank the six channels by
-        mean normalized prediction error. Report the channel with the largest
-        error. 
+      \begin{alertblock}{Method}
+        \footnotesize At the first post-onset alarm, average each
+        continuous sensor's normalized error over the last 32 predictions.
+        Report the sensor with the largest mean error.
+      \end{alertblock}
+
+      \begin{block}{Next-observation prediction}
+        \footnotesize The network uses 16 past observations and actions
+        to predict all 8 next readings. Compare predictions with actual
+        readings and normalize errors using healthy data.
       \end{block}
 
     \column{.62\textwidth}

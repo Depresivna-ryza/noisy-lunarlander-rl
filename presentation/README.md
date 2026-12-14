@@ -4,7 +4,7 @@ LaTeX Beamer deck for *Runtime Monitoring of Sensor Faults in a PPO
 LunarLander Agent*, built with the official
 [MUNI beamer theme (mubeamer)](https://external_relations.pages.fi.muni.cz/document_templates/mubeamer/).
 
-- `slides.pdf` — compiled 16:9 deck (12 main slides + 10 discussion slides)
+- `slides.pdf` — compiled 16:9 deck (15 main slides + 10 discussion slides)
 - `slides.tex` — source
 - `figures/` — plots from the project's evaluation scripts and two animations
 - `beamerthemeMU.sty`, `mubeamer/` — theme files (LPPL, see `mubeamer/LICENSE.tex`)
@@ -20,13 +20,39 @@ LunarLander Agent*, built with the official
 - Matching `.mp4` files are provided in `figures/` for viewers that do not
   animate GIFs.
 
-The PDF uses still frames; play the animations from `animations.html` or the
-GIF/MP4 files.
+Slides 2 and 3 embed the animations with LaTeX `animate`, preserving the GIFs'
+10 fps timing. They start automatically and loop, without visible playback controls.
+The `*_frames.pdf` files contain the lossless frame sequences used at build time;
+the compiled `slides.pdf` includes everything needed for playback.
+
+Open the PDF in Firefox 130+ (the deck uses `method=widget`), Acrobat Reader
+desktop, or another viewer supported by `animate`, with PDF JavaScript enabled.
+Viewers without animation support show the first frame. The standalone
+`animations.html` page and GIF/MP4 files remain available for browser playback.
 
 ## Build
 
+### Offline HTML deck
+
+Open `slides.html` directly in a browser. It contains all 25 slides and both
+looping animations, without external assets or visible animation controls.
+Use the arrow keys or Space to navigate, Home/End to jump, and F for fullscreen.
+
+After rebuilding the PDF, regenerate HTML with:
+
+```bash
+uv run --script presentation/export_html.py
+```
+
+The exporter requires Poppler's `pdftocairo`; `uv` installs its Python dependency
+in an isolated script environment. Slides use SVG renderings of the compiled PDF,
+with GIFs placed at the embedded animations' positions. The HTML preserves the
+slide appearance, but does not provide editable slide text or PDF hyperlinks.
+
+### PDF deck
+
 From this directory, with a TeX Live installation that includes `beamer`,
-`paratype` (PT Sans) and the mubeamer dependencies:
+`paratype` (PT Sans), `animate` and the mubeamer dependencies:
 
 ```bash
 pdflatex -interaction=nonstopmode -halt-on-error slides.tex
@@ -51,10 +77,10 @@ the 15-minute slot.
 | 6 | Selection of the noise growth rate | 0:50 |
 | 7 | Fault severity depends on sensor and onset | 0:55 |
 | 8 | Monitor design and threshold activation | 1:10 |
-| 9 | Mahalanobis distance monitor | 1:00 |
-| 10 | Prediction-error monitor | 1:10 |
-| 11 | Delta-Mahalanobis monitor | 0:50 |
-| 12 | Identification of the faulty sensor | 1:00 |
+| 9–10 | Mahalanobis distance monitor and enlarged results | 1:00 |
+| 11–12 | Prediction-error monitor and enlarged results | 1:10 |
+| 13–14 | Delta-Mahalanobis monitor and enlarged results | 0:50 |
+| 15 | Identification of the faulty sensor | 1:00 |
 
 Discussion material (not timed): less successful monitors, pink versus white
 noise, aggregate returns, frozen-sensor effects, detection delays for each

@@ -5,5 +5,5 @@
 \beamer@sectionintoc {4}{Fault injection}{5}{0}{4}
 \beamer@sectionintoc {5}{Impact of faults}{7}{0}{5}
 \beamer@sectionintoc {6}{Monitors}{8}{0}{6}
-\beamer@sectionintoc {7}{Sensor identification}{12}{0}{7}
-\beamer@sectionintoc {8}{Discussion material}{13}{0}{8}
+\beamer@sectionintoc {7}{Sensor identification}{15}{0}{7}
+\beamer@sectionintoc {8}{Discussion material}{16}{0}{8}
