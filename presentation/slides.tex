@@ -273,15 +273,15 @@
   \begin{alertblock}{Idea and method}
     Train a neural network on healthy trajectories to predict the next
     observation from recent observations and actions. Compare its prediction
-    with the actual reading. Faults can break the learned dynamics and
+    with the actual reading. Faults are expected to break the learned dynamics and
     increase the prediction error.
   \end{alertblock}
 
   \begin{columns}[T,onlytextwidth]
     \column{.31\textwidth}
       \begin{block}{Inputs}
-        \footnotesize 16 preceding observations (all 8 values) and the
-        16 corresponding actions.
+        \footnotesize 16 preceding observations and the
+        corresponding actions.
       \end{block}
     \column{.31\textwidth}
       \begin{block}{Output score}
@@ -290,18 +290,18 @@
       \end{block}
     \column{.31\textwidth}
       \begin{block}{Smoothing}
-        \footnotesize Average errors over the last 32 steps.
+        \footnotesize Average errors over the last 32 steps to smooth out spikes in prediction errors.
       \end{block}
   \end{columns}
 
   \vspace{1mm}
   {\centering
-    \includegraphics[width=\textwidth,height=.31\textheight,keepaspectratio]{predictor_summary.jpg}\par}
+    \includegraphics[width=\textwidth,height=.31\textheight,keepaspectratio]{predictor_summary.png}\par}
 \end{frame}
 
 \begin{frame}{Prediction-error monitor: results}
   \centering
-  \includegraphics[width=\textwidth,height=.78\textheight,keepaspectratio]{predictor_summary.jpg}
+  \includegraphics[width=\textwidth,height=.78\textheight,keepaspectratio]{predictor_summary.png}
 \end{frame}
 
 \begin{frame}{Delta-Mahalanobis monitor}
@@ -422,10 +422,11 @@
 \begin{frame}{Discussion: detection delay, predictor}
   \small
   \begin{center}
-    \includegraphics[width=.9\textwidth,height=.63\textheight,keepaspectratio]{predictor_delays.jpg}
+    \includegraphics[width=.9\textwidth,height=.63\textheight,keepaspectratio]{predictor_delays.png}
     \par\vspace{1mm}
     {\scriptsize\color{gray}
-    Most noise alarms occur within 50 steps; frozen detections spread up to 400 steps.}
+    Median detection delay: 39 steps for noise and 138.5 for frozen sensors.
+    Pre-onset false alarms are excluded.}
   \end{center}
 \end{frame}
 
